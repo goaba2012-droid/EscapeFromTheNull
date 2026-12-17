@@ -12,8 +12,13 @@ let ws = null;
 let myRole = null;
 
 // Backend (API/WebSocket). No GitHub Pages precisa apontar para um servidor rodando server.py.
+const _qp = new URLSearchParams(location.search);
+const _apiFromQuery = _qp.get('backend') || _qp.get('api') || '';
+if (_apiFromQuery) localStorage.setItem('eftn_api_base', _apiFromQuery.replace(/\/$/, ''));
+const _wsFromQuery = _qp.get('ws') || '';
+if (_wsFromQuery) localStorage.setItem('eftn_ws_base', _wsFromQuery.replace(/\/$/, ''));
 const API_BASE = (localStorage.getItem('eftn_api_base') || (location.hostname === 'localhost' || location.hostname === '127.0.0.1' ? '' : '')).replace(/\/$/, '');
-const WS_BASE = (localStorage.getItem('eftn_ws_base') || '').replace(/\/$/, '');
+const WS_BASE = (localStorage.getItem('eftn_ws_base') || (API_BASE ? API_BASE.replace(/^http/, 'ws') : '')).replace(/\/$/, '');
 
 function setAuthStatus(msg) { if (authStatus) authStatus.textContent = msg; }
 function setRoomStatus(msg) { if (roomStatus) roomStatus.textContent = msg; }
