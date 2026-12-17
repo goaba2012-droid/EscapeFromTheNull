@@ -107,8 +107,8 @@ function connectWs() {
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
   const wsUrl = WS_BASE || (() => {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-    const wsPort = Number(location.port || (location.protocol === 'https:' ? 443 : 80)) + 1;
-    return `${proto}://${location.hostname}:${wsPort}`;
+    const port = location.port ? `:${location.port}` : '';
+    return `${proto}://${location.hostname}${port}`;
   })();
   if (!WS_BASE && location.hostname.endsWith('github.io')) {
     setRoomStatus('PvP online precisa de backend WebSocket (server.py hospedado).');
