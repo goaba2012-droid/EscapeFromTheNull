@@ -1190,7 +1190,35 @@ function updateCamera(state, dt) {
 
 let lastFrameTime = performance.now();
 function animate(now) {
-  requestAnimationFrame(animate);
+  
+// Menu / controles
+document.getElementById('play-survivor-btn')?.addEventListener('click', () => { audio.init(); enterFullscreenAndLockKeys(); createMatch('survivor'); });
+document.getElementById('play-monster-btn')?.addEventListener('click', () => { audio.init(); enterFullscreenAndLockKeys(); createMatch('monster'); });
+const infBtn=document.getElementById('play-infinite-btn'); if(infBtn) infBtn.addEventListener('click', () => { audio.init(); enterFullscreenAndLockKeys(); createMatch('infinite'); });
+
+document.getElementById('resume-btn')?.addEventListener('click', () => {
+  const pauseOverlay = document.getElementById('pause-overlay');
+  pauseOverlay?.classList.add('hidden');
+  if (game) game.paused = false;
+  requestLockSafe();
+});
+document.getElementById('pause-menu-btn')?.addEventListener('click', () => {
+  const pauseOverlay = document.getElementById('pause-overlay');
+  pauseOverlay?.classList.add('hidden');
+  endOverlay.classList.add('hidden'); hud.classList.add('hidden'); menuOverlay.classList.remove('hidden'); game = null;
+});
+document.getElementById('restart-btn')?.addEventListener('click', () => {
+  const pauseOverlay = document.getElementById('pause-overlay');
+  pauseOverlay?.classList.add('hidden');
+  if (game) { const r = game.role; game = null; createMatch(r); }
+});
+document.getElementById('menu-btn')?.addEventListener('click', () => {
+  const powerOv = document.getElementById('null-power-overlay');
+  if (powerOv) powerOv.classList.add('hidden');
+  endOverlay.classList.add('hidden'); hud.classList.add('hidden'); menuOverlay.classList.remove('hidden'); game = null;
+});
+
+requestAnimationFrame(animate);
   const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
   lastFrameTime = now;
   if (game && game.active) {
