@@ -14,9 +14,10 @@ from urllib.parse import urlparse, parse_qs
 
 PORT = int(os.environ.get('PORT', '8080'))
 DIRECTORY = os.path.dirname(os.path.abspath(__file__))
-DATA_DIR = os.path.join(DIRECTORY, 'data')
+DATA_DIR = os.environ.get('EFTN_DATA_DIR', os.path.join(DIRECTORY, 'data'))
 USERS_FILE = os.path.join(DATA_DIR, 'users.json')
 RANK_FILE = os.path.join(DATA_DIR, 'rankings.json')
+TOKENS_FILE = os.path.join(DATA_DIR, 'tokens.json')
 
 os.makedirs(DATA_DIR, exist_ok=True)
 
@@ -46,9 +47,12 @@ def check_pw(password, stored):
     return hash_pw(password, salt) == stored
 
 # In-memory sessions/rooms
-TOKENS = {}  # token -> username
+TOKENS = _load_json(TOKENS_FILE, {})  # token -> username
 ROOMS = {}   # code -> room
 ROOM_LOCK = threading.Lock()
+
+def save_tokens():
+    _save_json(TOKENS_FILE, TOKENS)
 
 def make_code():
     import random, string
@@ -170,6 +174,7 @@ class GameHandler(http.server.SimpleHTTPRequestHandler):
             ensure_rank_entry(username)
             token = secrets.token_hex(24)
             TOKENS[token] = key
+            save_tokens()
             return self._send_json(200, {'token': token, 'user': get_user(token)})
 
         if parsed.path == '/api/login':
@@ -181,6 +186,7 @@ class GameHandler(http.server.SimpleHTTPRequestHandler):
                 return self._send_json(400, {'error':'usuario ou senha invalidos'})
             token = secrets.token_hex(24)
             TOKENS[token] = username
+            save_tokens()
             return self._send_json(200, {'token': token, 'user': get_user(token)})
 
         if parsed.path == '/api/room/create':

@@ -220,6 +220,15 @@ function createMatch(role) {
     blockedJumpMsgTimer: 0,
     corruptedTimer: 0,
     corruptedCooldown: 0,
+    selectedPower: 'red',
+    powerCooldown: 0,
+    powerCooldownMax: 25,
+    dashTimer: 0,
+    dashStunTimer: 0,
+    trapCooldown: 0,
+    overloadCooldown: 0,
+    visionCorruptCooldown: 0,
+    eyeRevealTimer: 0,
   };
 
   const hackUI = {
@@ -242,12 +251,12 @@ function createMatch(role) {
   };
 
   const state = {
-    role, // 'survivor' | 'monster' | 'infinite'
+    role, // 'survivor' | 'monster' | 'infinite' | 'pvp-survivor' | 'pvp-monster'
     active: true,
     ended: false,
     time: 0,
     thirdPerson: false,
-    cameraYaw: role === 'monster' ? spM.yaw : spS.yaw,
+    cameraYaw: (role === 'monster' || role === 'pvp-monster') ? spM.yaw : spS.yaw,
     cameraPitch: -0.05,
     map,
     survivor,
@@ -267,6 +276,12 @@ function createMatch(role) {
     hacking: null,
     visionTimer: 0,
     visionCooldown: 0,
+    preRoundTimer: (role === 'monster' || role === 'survivor' || role === 'infinite' || role === 'pvp-monster' || role === 'pvp-survivor') ? 10 : 0,
+    preRoundActive: true,
+    traps: [],
+    overloadTimer: 0,
+    globalEyeTimer: 0,
+    globalEyeWarnTimer: 0,
   };
 
   state.hacking = new HackingController(hackUI, audio, {
@@ -287,6 +302,7 @@ function createMatch(role) {
   });
 
   game = state;
+  setupPowerOverlay(state);
 
   // Configurar HUD
   menuOverlay.classList.add('hidden');
@@ -355,10 +371,14 @@ function triggerComputerAlert(state, pc) {
     timer: 6.5,
   });
   audio.playAlertPing();
-  if (state.role === 'monster') {
+  if (state.role === 'monster' || state.role === 'pvp-monster') {
     showBanner(`ALERTA! O Sobrevivente errou um puzzle no ${pc.name}!`, false, 5.0);
   } else {
-    showBanner('ERRO NO PUZZLE! Null recebeu sua localizaÃ§Ã£o!', false, 4.0);
+    showBanner('ERRO NO PUZZLE! Null recebeu sua localizacao!', false, 4.0);
+  }
+  // no pvp, sobrevivente avisa o null
+  if (state.role === 'pvp-survivor') {
+    window.EFTN_NET?.send({ type:'event', event:{ kind:'pc-failed', pcId: pc.id, pcName: pc.name, x: pc.x, z: pc.z } });
   }
 }
 
@@ -724,10 +744,10 @@ window.addEventListener('keydown', (e) => {
     }
   }
 
-  // Habilidade (Z): Corrupted (Null) / Vidente (Sobrevivente)
+  // Habilidade (Z): Poder do Null / Vidente (Sobrevivente)
   if (e.code === 'KeyZ') {
     if (game.role === 'monster' || game.role === 'pvp-monster') {
-      activateCorrupted(game);
+      useNullPower(game);
     } else {
       if (game.visionTimer > 0) return;
       if (game.visionCooldown > 0) {
@@ -774,6 +794,7 @@ window.addEventListener('keydown', (e) => {
 
     const nearPC = findNearestInteractablePC(game, s.x, s.z);
     if (nearPC) {
+      if (isPCBlocked(nearPC)) { showBanner('SOBRECARGA! PC bloqueado temporariamente.', true, 1.2); return; }
       document.exitPointerLock?.();
       game.hacking.start(nearPC, game.time);
     }
@@ -866,6 +887,7 @@ function activateCorrupted(state) {
   if (state.role === 'monster' || state.role === 'pvp-monster') showBanner('CORRUPTED ATIVO! Voce pode atravessar paredes por 5s.', true, 2.5);
 }
 
+function isPCBlocked(pc){ return (pc.blockedFor || 0) > 0; }
 function findNearestInteractablePC(state, x, z) {
   let best = null;
   let bestD = 3.1;
@@ -941,6 +963,15 @@ function updatePlayerSurvivor(state, dt) {
 
 function updatePlayerMonster(state, dt) {
   const m = state.monster;
+  if (m.dashStunTimer > 0) {
+    m.vx = 0; m.vz = 0; m.sprinting = false;
+    return;
+  }
+  if (m.dashTimer > 0) {
+    // dash controla movimento
+    m.yaw = state.cameraYaw + Math.PI;
+    return;
+  }
   const dir = getMoveInputVector(state.cameraYaw);
   const shiftHeld = keys.has('ShiftLeft') || keys.has('ShiftRight');
   m.sprinting = shiftHeld && dir.moving;
@@ -1046,6 +1077,17 @@ function updateAIMonster(state, dt) {
   const m = state.monster;
   const target = pickNullTarget(state);
   state.nullTarget = target;
+  // bot usa poder
+  const pwr = m.selectedPower || 'red';
+  const cd = nullPowerOnCooldown(state);
+  if (!state.preRoundActive && cd <= 0 && !m.carrying && !m.dashStunTimer && !m.dashTimer) {
+    const distT = Math.hypot((target?.x||0)-m.x,(target?.z||0)-m.z);
+    if (pwr==='red' && (state.nullAI.state==='chase' || state.nullAI.memoryTimer>0)) useNullPower(state);
+    if (pwr==='blue' && (state.nullAI.state==='chase' || distT < 25)) useNullPower(state);
+    if (pwr==='purple' && state.nullAI.state==='chase' && distT > 5 && distT < 25) useNullPower(state);
+    if (pwr==='green' && (state.nullAI.state==='chase' || state.nullAI.state==='patrol')) useNullPower(state);
+    if (pwr==='yellow' && state.completedCount>=1) useNullPower(state);
+  }
   // se estiver carregando e nao houver capsula livre, solta
   if (m.carrying) {
     const freeCap = (state.map.capsules || []).find(c => !c.occupied);
@@ -1181,7 +1223,14 @@ function animate(now) {
       }
     }
 
-    if (game.role === 'monster') {
+    updatePowerOverlay(game, dt);
+    if (game.preRoundActive) {
+      // sala do Null / contagem inicial: ninguem joga ainda
+      monster.vx = 0; monster.vz = 0;
+      survivor.vx = 0; survivor.vz = 0;
+      for (const bot of (game.survivorBots || [])) { bot.survivor.vx = 0; bot.survivor.vz = 0; }
+    } else if (game.role === 'monster') {
+      updateNullPowers(game, dt);
       updatePlayerMonster(game, dt);
       // bot survivor (modo normal)
       updateAISurvivor(game, dt);
@@ -1189,6 +1238,7 @@ function animate(now) {
       updatePlayerSurvivor(game, dt);
       // monster remoto
     } else if (game.role === 'pvp-monster') {
+      updateNullPowers(game, dt);
       updatePlayerMonster(game, dt);
       // survivor remoto
     } else {
@@ -1220,6 +1270,7 @@ function animate(now) {
         }
       }
       // Null bot
+      updateNullPowers(game, dt);
       updateAIMonster(game, dt);
     }
 
@@ -1347,12 +1398,12 @@ function animate(now) {
     door2StatusEl.className = d2.isOpen ? 'status-open' : 'status-locked';
     updateDotsHUD(game);
 
-    if (game.role === 'survivor' || game.role === 'infinite') {
-      const visionTxt = game.visionTimer > 0
+    if (game.role === 'survivor' || game.role === 'infinite' || game.role === 'pvp-survivor') {
+      const visionTxt = (game.role !== 'pvp-survivor' && game.role !== 'survivor' && game.role !== 'infinite') ? '' : (game.visionTimer > 0
         ? ` | VIDENTE ${game.visionTimer.toFixed(1)}s`
         : game.visionCooldown > 0
           ? ` | Vidente CD ${game.visionCooldown.toFixed(0)}s`
-          : ' | Vidente [Z] pronto';
+          : ' | Vidente [Z] pronto');
       entityStateLabel.textContent = (survivor.trappedCapsule
         ? 'Estado: Preso na Capsula!'
         : survivor.captured
@@ -1383,20 +1434,24 @@ function animate(now) {
         interactPrompt.classList.add('hidden');
       }
     } else {
-      const corrTxt = monster.corruptedTimer > 0
-        ? ` | CORRUPTED ${monster.corruptedTimer.toFixed(1)}s`
-        : monster.corruptedCooldown > 0
-          ? ` | Corrupted CD ${monster.corruptedCooldown.toFixed(0)}s`
-          : ' | Corrupted [Z] pronto';
+      const p = monster.selectedPower || 'red';
+      const cd = nullPowerOnCooldown(game);
+      const activeTxt = (p==='red' && monster.corruptedTimer>0) ? ` | CORRUPTED ${monster.corruptedTimer.toFixed(1)}s`
+        : (p==='purple' && monster.dashTimer>0) ? ` | DASH ${monster.dashTimer.toFixed(1)}s`
+        : (p==='purple' && monster.dashStunTimer>0) ? ` | TONTO ${monster.dashStunTimer.toFixed(1)}s`
+        : (p==='blue' && game.globalEyeTimer>0) ? ' | VISAO CORRUPTA ATIVA'
+        : (p==='yellow' && game.overloadTimer>0) ? ` | SOBRECARGA ${game.overloadTimer.toFixed(1)}s`
+        : '';
+      const cdTxt = activeTxt || (cd > 0 ? ` | ${powerName(p)} CD ${cd.toFixed(0)}s` : ` | ${powerName(p)} [Z] pronto`);
       entityStateLabel.textContent = monster.carrying
-        ? `Null: Carregando Sobrevivente (leve ate uma Capsula!)${corrTxt}`
+        ? `Null: Carregando Sobrevivente${cdTxt}`
         : survivor.trappedCapsule
-          ? `Null: Sobrevivente na Capsula!${corrTxt}`
+          ? `Null: Sobrevivente na Capsula!${cdTxt}`
           : survivor.downed
-            ? `Null: Alvo Caido - Segure [M2] perto dele!${corrTxt}`
+            ? `Null: Alvo Caido - Segure [M2]${cdTxt}`
             : monster.sprinting
-              ? `Null: Correndo (Shift) - Pulo bloqueado${corrTxt}`
-              : `Null: Cacando (Alvo: ${survivor.hitsTaken}/2 golpes)${corrTxt}`;
+              ? `Null: Correndo (Shift)${cdTxt}`
+              : `Null: Cacando (Alvo: ${survivor.hitsTaken}/2 golpes)${cdTxt}`;
       const distS = Math.hypot(survivor.x - monster.x, survivor.z - monster.z);
       if (!monster.carrying && survivor.downed && !survivor.trappedCapsule && distS <= 3.2) {
         interactPrompt.textContent = 'Segure [M2 / Botao Direito] para pegar e levar a Capsula';
@@ -1405,26 +1460,9 @@ function animate(now) {
         interactPrompt.textContent = 'Leve ate uma Capsula ciano para prender o sobrevivente!';
         interactPrompt.classList.remove('hidden');
       } else {
-        interactPrompt.textContent = monster.corruptedCooldown > 0
-          ? `Corrupted recarregando: ${monster.corruptedCooldown.toFixed(1)}s`
-          : 'Pressione [Z] para CORRUPTED (atravessa paredes por 5s)';
+        interactPrompt.textContent = cd > 0 ? `${powerName(p)} recarregando: ${cd.toFixed(1)}s` : `[Z] ${powerName(p)} pronto`;
         interactPrompt.classList.remove('hidden');
       }
-    }
-
-    const locked = document.pointerLockElement === canvas;
-    pointerHint.classList.toggle('hidden', locked || game.hacking.isHacking);
-    // HUD de sobreviventes (modo infinito)
-    if (game.role === 'infinite') {
-      survivorsHud.classList.remove('hidden');
-      const list = game.survivors || [];
-      survivorsHudList.innerHTML = list.map(sv => {
-        const status = sv.eliminated ? '❌ CONGELADO' : (sv.safe ? '🏠 SAFE (casinha)' : (sv.trappedCapsule ? `🧊 CAPSULA ${sv.hpTime.toFixed(1)}s` : `✅ ${sv.hpTime.toFixed(1)}s`));
-        const color = sv.eliminated ? '#f87171' : (sv.safe ? '#60a5fa' : (sv.trappedCapsule ? '#fbbf24' : '#86efac'));
-        return `<div style="color:${color};margin:2px 0;">${sv.name}: ${status}</div>`;
-      }).join('');
-    } else {
-      survivorsHud.classList.add('hidden');
     }
 
     updateWorldMarkers(game);
@@ -1449,98 +1487,9 @@ function animate(now) {
     }
   }
 
+  const eye = document.getElementById('global-eye-overlay');
+  if (eye) eye.classList.toggle('hidden', !(game && game.globalEyeWarnTimer > 0));
+  const ovl = document.getElementById('overload-overlay');
+  if (ovl) ovl.classList.toggle('hidden', !(game && game.overloadTimer > 0));
   renderer.render(scene, camera);
 }
-
-document.getElementById('play-survivor-btn')?.addEventListener('click', () => {
-  audio.init(); enterFullscreenAndLockKeys(); createMatch('survivor');
-});
-document.getElementById('play-monster-btn')?.addEventListener('click', () => {
-  audio.init(); enterFullscreenAndLockKeys(); createMatch('monster');
-});
-const infiniteBtn = document.getElementById('play-infinite-btn');
-if (infiniteBtn) infiniteBtn.addEventListener('click', () => {
-  audio.init(); enterFullscreenAndLockKeys(); createMatch('infinite');
-});
-document.getElementById('retry-btn').addEventListener('click', () => {
-  if (!game) return; audio.init(); enterFullscreenAndLockKeys(); createMatch(game.role);
-});
-document.getElementById('menu-btn')?.addEventListener('click', () => {
-  endOverlay.classList.add('hidden'); hud.classList.add('hidden'); menuOverlay.classList.remove('hidden'); game = null;
-});
-
-// PvP (WebSocket) - MVP
-let _netLastSend = 0;
-window.addEventListener('eftn-start-pvp', (e) => {
-  const role = e.detail?.role || 'survivor';
-  audio.init(); enterFullscreenAndLockKeys();
-  createMatch(role === 'monster' ? 'pvp-monster' : 'pvp-survivor');
-});
-
-window.addEventListener('eftn-net-message', (e) => {
-  const msg = e.detail;
-  if (!game || !game.active || !msg) return;
-  // aplica estado remoto no oponente
-  if (msg.type === 'state' && msg.state) {
-    const s = msg.state;
-    if (game.role === 'pvp-survivor') {
-      // eu sou survivor, recebo estado do monster
-      if (s.monster) Object.assign(game.monster, s.monster);
-    } else if (game.role === 'pvp-monster') {
-      // eu sou monster, recebo estado do survivor (apenas movimento/posicao)
-      if (s.survivor) {
-        const keep = { hitsTaken: game.survivor.hitsTaken, downed: game.survivor.downed, downedTimer: game.survivor.downedTimer, captured: game.survivor.captured, trappedCapsule: game.survivor.trappedCapsule, capsuleId: game.survivor.capsuleId, hpTime: game.survivor.hpTime, eliminated: game.survivor.eliminated, safe: game.survivor.safe, escaped: game.survivor.escaped };
-        // se monstro esta carregando/capturou, posicao e do monstro
-        if (game.monster.carrying || game.survivor.captured || game.survivor.trappedCapsule) {
-          keep.x = game.survivor.x; keep.y = game.survivor.y; keep.z = game.survivor.z; keep.yaw = game.survivor.yaw;
-        }
-        Object.assign(game.survivor, s.survivor, keep);
-      }
-      if (typeof s.completedCount === 'number') game.completedCount = s.completedCount;
-    }
-  }
-  if (msg.type === 'event' && msg.event) {
-    const ev = msg.event;
-    if (ev.kind === 'pc-completed' && game.role === 'pvp-monster') {
-      const pc = game.map.computers.find(p=>p.id===ev.pcId);
-      if (pc && !pc.completed) { pc.completed = true; pc.progress = pc.duration; onComputerCompleted(game, pc); }
-    }
-    // eventos de combate (autoridade do monstro)
-    if (game.role === 'pvp-survivor') {
-      const s = game.survivor;
-      if (ev.kind === 'monster-hit') {
-        s.hitsTaken = ev.hitsTaken ?? s.hitsTaken;
-        s.downed = !!ev.downed;
-        s.downedTimer = ev.downedTimer ?? s.downedTimer;
-        s.invulnTimer = Math.max(s.invulnTimer || 0, 0.8);
-        showBanner(ev.downed ? 'Voce foi derrubado por Null!' : 'Null te acertou!', false, 2.2);
-        if (ev.downed) { s.crouching = false; s.crouchToggle = false; }
-      }
-      if (ev.kind === 'monster-grab') {
-        s.captured = true; s.downed = false; s.carryingBy = 'null';
-        s.x = ev.x ?? s.x; s.y = ev.y ?? s.y; s.z = ev.z ?? s.z;
-        showBanner('Null te capturou!', false, 2.0);
-      }
-      if (ev.kind === 'monster-carry') {
-        if (s.captured) { s.x = ev.x ?? s.x; s.y = ev.y ?? s.y; s.z = ev.z ?? s.z; s.yaw = ev.yaw ?? s.yaw; }
-      }
-      if (ev.kind === 'monster-deposit') {
-        s.captured = false; s.trappedCapsule = true; s.capsuleId = ev.capsuleId;
-        s.hpTime = ev.hpTime ?? 30; s.eliminated = false; s.downed = false;
-        s.x = ev.x ?? s.x; s.y = 0; s.z = ev.z ?? s.z;
-        showBanner('Voce foi colocado na capsula!', false, 3.0);
-      }
-      if (ev.kind === 'monster-drop') {
-        s.captured = false; s.y = 0; s.carryingBy = null;
-      }
-    }
-    if (ev.kind === 'match-end') {
-      if (game.active) endMatch(game, !!ev.youWon, ev.title || 'Partida encerrada', ev.desc || '');
-    }
-  }
-});
-
-// envia estado periodicamente durante pvp
-const _origAnimate = animate;
-requestAnimationFrame(animate);
-
