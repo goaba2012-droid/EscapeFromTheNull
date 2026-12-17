@@ -427,6 +427,9 @@ function performMonsterAttack(state, targetSurvivor = null) {
       showBanner(survivor.isPlayer ? 'Null acertou voce! Mais 1 golpe e voce cai!' : `Null acertou ${survivor.name}! (1/2)`, false, 2.5);
     }
   }
+  if (state.role === 'pvp-monster') {
+    window.EFTN_NET?.send({ type:'event', event:{ kind:'monster-hit', hitsTaken: survivor.hitsTaken, downed: survivor.downed, downedTimer: survivor.downedTimer } });
+  }
 }
 
 function tryMonsterGrab(state, targetSurvivor = null) {
@@ -441,6 +444,9 @@ function tryMonsterGrab(state, targetSurvivor = null) {
     survivor.captured = true;
     audio.playGrab();
     showBanner(survivor.isPlayer ? 'Null capturou voce! Indo para a Capsula...' : `Null capturou ${survivor.name}!`, false, 3.0);
+    if (state.role === 'pvp-monster') {
+      window.EFTN_NET?.send({ type:'event', event:{ kind:'monster-grab', x: survivor.x, y: survivor.y, z: survivor.z } });
+    }
   }
 }
 
@@ -462,6 +468,9 @@ function releaseMonsterCarry(state) {
   monster.carriedSurvivor = null;
   survivor.captured = false;
   survivor.y = 0;
+  if (state.role === 'pvp-monster') {
+    window.EFTN_NET?.send({ type:'event', event:{ kind:'monster-drop' } });
+  }
 }
 
 function depositSurvivorInCapsule(state, cap, targetSurvivor = null) {
@@ -493,8 +502,13 @@ function depositSurvivorInCapsule(state, cap, targetSurvivor = null) {
   cap.freezePaused = false;
   cap.light.color.setHex(0xff2233);
   cap.beaconMat.color.setHex(0xff2233);
+  survivor.capsuleId = cap.id;
+  survivor.hpTime = Math.max(0, 30 - (cap.freezeProgress || 0));
   audio.playCapsuleSeal();
   state.nullAI.onDepositSurvivor(cap);
+  if (state.role === 'pvp-monster') {
+    window.EFTN_NET?.send({ type:'event', event:{ kind:'monster-deposit', capsuleId: cap.id, x: cap.x, z: cap.z, hpTime: survivor.hpTime } });
+  }
 
   if (survivor.isPlayer) {
     capsuleHud.classList.remove('hidden');
@@ -585,12 +599,12 @@ window.addEventListener('mousedown', (e) => {
 
   if (e.button === 0) {
     mouseLeftDown = true;
-    if (game.role === 'monster') {
+    if (game.role === 'monster' || game.role === 'pvp-monster') {
       performMonsterAttack(game);
     }
   } else if (e.button === 2) {
     mouseRightDown = true;
-    if (game.role === 'monster') {
+    if (game.role === 'monster' || game.role === 'pvp-monster') {
       tryMonsterGrab(game);
     }
   }
@@ -712,7 +726,7 @@ window.addEventListener('keydown', (e) => {
 
   // Habilidade (Z): Corrupted (Null) / Vidente (Sobrevivente)
   if (e.code === 'KeyZ') {
-    if (game.role === 'monster') {
+    if (game.role === 'monster' || game.role === 'pvp-monster') {
       activateCorrupted(game);
     } else {
       if (game.visionTimer > 0) return;
@@ -839,17 +853,17 @@ function activateCorrupted(state) {
   const m = state.monster;
   if (m.corruptedTimer > 0) return;
   if (m.corruptedCooldown > 0) {
-    if (state.role === 'monster') showBanner(`Corrupted em recarga (${m.corruptedCooldown.toFixed(1)}s)`, true, 1.2);
+    if (state.role === 'monster' || state.role === 'pvp-monster') showBanner(`Corrupted em recarga (${m.corruptedCooldown.toFixed(1)}s)`, true, 1.2);
     return;
   }
   if (m.carrying) {
-    if (state.role === 'monster') showBanner('Solte o sobrevivente antes de usar Corrupted.', true, 1.5);
+    if (state.role === 'monster' || state.role === 'pvp-monster') showBanner('Solte o sobrevivente antes de usar Corrupted.', true, 1.5);
     return;
   }
   m.corruptedTimer = 5.0;
   m.corruptedCooldown = 25.0;
   audio.playAlertPing();
-  if (state.role === 'monster') showBanner('CORRUPTED ATIVO! Voce pode atravessar paredes por 5s.', true, 2.5);
+  if (state.role === 'monster' || state.role === 'pvp-monster') showBanner('CORRUPTED ATIVO! Voce pode atravessar paredes por 5s.', true, 2.5);
 }
 
 function findNearestInteractablePC(state, x, z) {
@@ -1423,9 +1437,13 @@ function animate(now) {
       const net = window.EFTN_NET;
       if (net && net.send) {
         if (game.role === 'pvp-survivor') {
-          net.send({ type:'state', state: { survivor: { x:game.survivor.x,y:game.survivor.y,z:game.survivor.z,yaw:game.survivor.yaw,crouching:game.survivor.crouching,downed:game.survivor.downed,captured:game.survivor.captured,inLocker:!!game.survivor.inLocker,trappedCapsule:!!game.survivor.trappedCapsule,hitsTaken:game.survivor.hitsTaken }, completedCount: game.completedCount } });
+          net.send({ type:'state', state: { survivor: { x:game.survivor.x,y:game.survivor.y,z:game.survivor.z,yaw:game.survivor.yaw,crouching:game.survivor.crouching,inLocker:!!game.survivor.inLocker }, completedCount: game.completedCount } });
         } else {
-          net.send({ type:'state', state: { monster: { x:game.monster.x,y:game.monster.y,z:game.monster.z,yaw:game.monster.yaw,vx:game.monster.vx,vz:game.monster.vz,carrying:game.monster.carrying,attackAnim:game.monster.attackAnim,corruptedTimer:game.monster.corruptedTimer } } });
+          net.send({ type:'state', state: { monster: { x:game.monster.x,y:game.monster.y,z:game.monster.z,yaw:game.monster.yaw,vx:game.monster.vx,vz:game.monster.vz,carrying:game.monster.carrying,attackAnim:game.monster.attackAnim,corruptedTimer:game.monster.corruptedTimer,corruptedCooldown:game.monster.corruptedCooldown } } });
+          if (game.monster.carrying && game.monster.carriedSurvivor) {
+            const cs = game.monster.carriedSurvivor;
+            net.send({ type:'event', event:{ kind:'monster-carry', x:cs.x, y:cs.y, z:cs.z, yaw:cs.yaw } });
+          }
         }
       }
     }
@@ -1469,8 +1487,15 @@ window.addEventListener('eftn-net-message', (e) => {
       // eu sou survivor, recebo estado do monster
       if (s.monster) Object.assign(game.monster, s.monster);
     } else if (game.role === 'pvp-monster') {
-      // eu sou monster, recebo estado do survivor
-      if (s.survivor) Object.assign(game.survivor, s.survivor);
+      // eu sou monster, recebo estado do survivor (apenas movimento/posicao)
+      if (s.survivor) {
+        const keep = { hitsTaken: game.survivor.hitsTaken, downed: game.survivor.downed, downedTimer: game.survivor.downedTimer, captured: game.survivor.captured, trappedCapsule: game.survivor.trappedCapsule, capsuleId: game.survivor.capsuleId, hpTime: game.survivor.hpTime, eliminated: game.survivor.eliminated, safe: game.survivor.safe, escaped: game.survivor.escaped };
+        // se monstro esta carregando/capturou, posicao e do monstro
+        if (game.monster.carrying || game.survivor.captured || game.survivor.trappedCapsule) {
+          keep.x = game.survivor.x; keep.y = game.survivor.y; keep.z = game.survivor.z; keep.yaw = game.survivor.yaw;
+        }
+        Object.assign(game.survivor, s.survivor, keep);
+      }
       if (typeof s.completedCount === 'number') game.completedCount = s.completedCount;
     }
   }
@@ -1480,8 +1505,36 @@ window.addEventListener('eftn-net-message', (e) => {
       const pc = game.map.computers.find(p=>p.id===ev.pcId);
       if (pc && !pc.completed) { pc.completed = true; pc.progress = pc.duration; onComputerCompleted(game, pc); }
     }
+    // eventos de combate (autoridade do monstro)
+    if (game.role === 'pvp-survivor') {
+      const s = game.survivor;
+      if (ev.kind === 'monster-hit') {
+        s.hitsTaken = ev.hitsTaken ?? s.hitsTaken;
+        s.downed = !!ev.downed;
+        s.downedTimer = ev.downedTimer ?? s.downedTimer;
+        s.invulnTimer = Math.max(s.invulnTimer || 0, 0.8);
+        showBanner(ev.downed ? 'Voce foi derrubado por Null!' : 'Null te acertou!', false, 2.2);
+        if (ev.downed) { s.crouching = false; s.crouchToggle = false; }
+      }
+      if (ev.kind === 'monster-grab') {
+        s.captured = true; s.downed = false; s.carryingBy = 'null';
+        s.x = ev.x ?? s.x; s.y = ev.y ?? s.y; s.z = ev.z ?? s.z;
+        showBanner('Null te capturou!', false, 2.0);
+      }
+      if (ev.kind === 'monster-carry') {
+        if (s.captured) { s.x = ev.x ?? s.x; s.y = ev.y ?? s.y; s.z = ev.z ?? s.z; s.yaw = ev.yaw ?? s.yaw; }
+      }
+      if (ev.kind === 'monster-deposit') {
+        s.captured = false; s.trappedCapsule = true; s.capsuleId = ev.capsuleId;
+        s.hpTime = ev.hpTime ?? 30; s.eliminated = false; s.downed = false;
+        s.x = ev.x ?? s.x; s.y = 0; s.z = ev.z ?? s.z;
+        showBanner('Voce foi colocado na capsula!', false, 3.0);
+      }
+      if (ev.kind === 'monster-drop') {
+        s.captured = false; s.y = 0; s.carryingBy = null;
+      }
+    }
     if (ev.kind === 'match-end') {
-      // o outro lado reportou fim
       if (game.active) endMatch(game, !!ev.youWon, ev.title || 'Partida encerrada', ev.desc || '');
     }
   }
