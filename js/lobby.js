@@ -18,9 +18,55 @@ const WS_BASE = (localStorage.getItem('eftn_ws_base') || '').replace(/\/$/, '');
 function setAuthStatus(msg) { if (authStatus) authStatus.textContent = msg; }
 function setRoomStatus(msg) { if (roomStatus) roomStatus.textContent = msg; }
 
+function localUsers(){ try { return JSON.parse(localStorage.getItem('eftn_users')||'{}'); } catch { return {}; } }
+function saveLocalUsers(v){ localStorage.setItem('eftn_users', JSON.stringify(v)); }
+function localRanks(){ try { return JSON.parse(localStorage.getItem('eftn_ranks')||'{}'); } catch { return {}; } }
+function saveLocalRanks(v){ localStorage.setItem('eftn_ranks', JSON.stringify(v)); }
+function simpleHash(s){ let h=0; for(let i=0;i<s.length;i++){h=((h<<5)-h)+s.charCodeAt(i); h|=0;} return String(h); }
+
 async function api(path, options = {}) {
-  if (!API_BASE && location.hostname.endsWith('github.io')) {
-    throw new Error('No GitHub Pages nao tem backend. Rode python server.py e use localhost, ou configure um backend.');
+  // Fallback local (GitHub Pages/Netlify): contas/ranking locais no navegador
+  if (!API_BASE && (location.hostname.endsWith('github.io') || location.protocol === 'file:' || location.hostname.includes('netlify'))) {
+    const method = (options.method || 'GET').toUpperCase();
+    const body = options.body ? JSON.parse(options.body) : {};
+    const users = localUsers();
+    const ranks = localRanks();
+    if (path === '/api/register' && method === 'POST') {
+      const username = String(body.username||'').trim().slice(0,20);
+      const password = String(body.password||'');
+      const key = username.toLowerCase();
+      if (username.length < 3 || password.length < 4) throw new Error('usuario min 3 chars, senha min 4');
+      if (users[key]) throw new Error('usuario ja existe');
+      users[key] = { username, pass: simpleHash(password), points:0,wins:0,losses:0 };
+      ranks[username] = { username, points:0,wins:0,losses:0 };
+      saveLocalUsers(users); saveLocalRanks(ranks);
+      const tok = 'local_' + key;
+      localStorage.setItem('eftn_local_session', key);
+      return { token: tok, user: { username, points:0,wins:0,losses:0 } };
+    }
+    if (path === '/api/login' && method === 'POST') {
+      const key = String(body.username||'').trim().toLowerCase();
+      const password = String(body.password||'');
+      const u = users[key];
+      if (!u || u.pass !== simpleHash(password)) throw new Error('usuario ou senha invalidos');
+      localStorage.setItem('eftn_local_session', key);
+      return { token: 'local_' + key, user: { username: u.username, points:u.points||0, wins:u.wins||0, losses:u.losses||0 } };
+    }
+    if (path === '/api/me') {
+      const key = localStorage.getItem('eftn_local_session') || '';
+      const u = users[key];
+      if (!u) throw new Error('nao autenticado');
+      return { user: { username: u.username, points:u.points||0, wins:u.wins||0, losses:u.losses||0 } };
+    }
+    if (path === '/api/ranking') {
+      const arr = Object.values(ranks).sort((a,b)=>(b.points-a.points)||(b.wins-a.wins)||(a.losses-b.losses));
+      return { ranking: arr };
+    }
+    if (path === '/api/room/create' || path === '/api/room/join' || path.startsWith('/api/room')) {
+      throw new Error('Salas PvP online precisam do server.py hospedado. Contas/ranking locais funcionam neste link.');
+    }
+    if (path === '/api/match/result') return { ok:true };
+    throw new Error('API indisponivel neste modo.');
   }
   const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
   if (token) headers.Authorization = `Bearer ${token}`;
