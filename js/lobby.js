@@ -11,13 +11,20 @@ let currentRoom = null;
 let ws = null;
 let myRole = null;
 
+// Backend (API/WebSocket). No GitHub Pages precisa apontar para um servidor rodando server.py.
+const API_BASE = (localStorage.getItem('eftn_api_base') || (location.hostname === 'localhost' || location.hostname === '127.0.0.1' ? '' : '')).replace(/\/$/, '');
+const WS_BASE = (localStorage.getItem('eftn_ws_base') || '').replace(/\/$/, '');
+
 function setAuthStatus(msg) { if (authStatus) authStatus.textContent = msg; }
 function setRoomStatus(msg) { if (roomStatus) roomStatus.textContent = msg; }
 
 async function api(path, options = {}) {
+  if (!API_BASE && location.hostname.endsWith('github.io')) {
+    throw new Error('No GitHub Pages nao tem backend. Rode python server.py e use localhost, ou configure um backend.');
+  }
   const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(path, { ...options, headers });
+  const res = await fetch((API_BASE || '') + path, { ...options, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'Erro na API');
   return data;
@@ -52,9 +59,16 @@ async function loadRanking() {
 
 function connectWs() {
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
-  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  const wsPort = Number(location.port || 8080) + 1;
-  ws = new WebSocket(`${proto}://${location.hostname}:${wsPort}`);
+  const wsUrl = WS_BASE || (() => {
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    const wsPort = Number(location.port || (location.protocol === 'https:' ? 443 : 80)) + 1;
+    return `${proto}://${location.hostname}:${wsPort}`;
+  })();
+  if (!WS_BASE && location.hostname.endsWith('github.io')) {
+    setRoomStatus('PvP online precisa de backend WebSocket (server.py hospedado).');
+    return;
+  }
+  ws = new WebSocket(wsUrl);
   ws.onopen = () => {
     if (currentRoom && token) {
       ws.send(JSON.stringify({ type:'join_room', token, code: currentRoom.code }));
