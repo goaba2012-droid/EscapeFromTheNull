@@ -1493,3 +1493,328 @@ function animate(now) {
   if (ovl) ovl.classList.toggle('hidden', !(game && game.overloadTimer > 0));
   renderer.render(scene, camera);
 }
+
+function powerName(p){
+  return ({red:'Corrupted (Vermelho)', blue:'Visao Corrupta (Azul)', purple:'Dash Absoluto (Roxo)', green:'Prisao Esmeralda (Verde)', yellow:'Sobrecarga (Amarelo)'}[p] || p);
+}
+function powerColorHex(p){
+  return ({red:0xff3333, blue:0x3b82f6, purple:0xa855f7, green:0x22c55e, yellow:0xfacc15}[p] || 0xff3333);
+}
+function applyNullPowerAura(state){
+  if (!state || !state.nullMesh) return;
+  const c = powerColorHex(state.monster?.selectedPower || 'red');
+  const light = state.nullMesh.userData?.light;
+  if (light && light.color) { light.color.setHex(c); light.intensity = 2.2; }
+  try {
+    state.nullMesh.traverse?.((obj)=>{
+      if (!obj.isMesh || !obj.material) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const mat of mats) {
+        if (mat?.emissive && mat.emissive.r > 0.2 && mat.emissive.g < 0.5) { mat.emissive.setHex(c); if (mat.color) mat.color.setHex(c); }
+      }
+    });
+  } catch {}
+}
+
+function nullPowerOnCooldown(state){
+  const m = state.monster; const p = m.selectedPower || 'red';
+  if (p==='red') return m.corruptedCooldown || 0;
+  if (p==='blue') return m.visionCorruptCooldown || 0;
+  if (p==='purple') return m.powerCooldown || 0;
+  if (p==='green') return m.trapCooldown || 0;
+  if (p==='yellow') return m.overloadCooldown || 0;
+  return 0;
+}
+function setNullPowerCooldown(state, secs){
+  const m = state.monster; const p = m.selectedPower || 'red';
+  if (p==='red') m.corruptedCooldown = secs;
+  else if (p==='blue') m.visionCorruptCooldown = secs;
+  else if (p==='purple') m.powerCooldown = secs;
+  else if (p==='green') m.trapCooldown = secs;
+  else if (p==='yellow') m.overloadCooldown = secs;
+}
+
+function useNullPower(state){
+  const m = state.monster;
+  if (state.preRoundActive) return;
+  const p = m.selectedPower || 'red';
+  const cd = nullPowerOnCooldown(state);
+  if (cd > 0) { showBanner(`${powerName(p)} em recarga (${cd.toFixed(1)}s)`, true, 1.2); return; }
+  if (m.carrying && (p==='red' || p==='purple')) { showBanner('Solte o sobrevivente antes de usar esse poder.', true, 1.2); return; }
+
+  if (p === 'red') { activateCorrupted(state); return; }
+
+  if (p === 'blue') {
+    m.visionCorruptCooldown = 30;
+    state.globalEyeTimer = 1.0;
+    state.globalEyeWarnTimer = 6.0;
+    state._eyeResolved = false;
+    showBanner('VISÃO CORRUPTA! Se mexer, sua posicao sera revelada.', false, 2.5);
+    audio.playAlertPing();
+    window.EFTN_NET?.send({ type:'event', event:{ kind:'power-used', power:'blue' } });
+    return;
+  }
+
+  if (p === 'purple') {
+    m.powerCooldown = 45;
+    m.dashTimer = 8.0;
+    m.dashStunTimer = 0;
+    showBanner('DASH ABSOLUTO! Avanco brutal por 8s.', false, 2.0);
+    audio.playDash();
+    window.EFTN_NET?.send({ type:'event', event:{ kind:'power-used', power:'purple' } });
+    return;
+  }
+
+  if (p === 'green') {
+    m.trapCooldown = 40;
+    state.traps.push({ x: m.x, z: m.z, r: 1.8, active:true, life: 120 });
+    showBanner('PRISÃO ESMERALDA armada no chao.', true, 2.0);
+    window.EFTN_NET?.send({ type:'event', event:{ kind:'power-used', power:'green' } });
+    return;
+  }
+
+  if (p === 'yellow') {
+    m.overloadCooldown = 55;
+    state.overloadTimer = 5.0;
+    for (const pc of state.map.computers) { pc.blockedFor = Math.max(pc.blockedFor || 0, 5.0); }
+    showBanner('SOBRECARGA! Computadores bloqueados por 5s.', false, 2.5);
+    audio.playError();
+    window.EFTN_NET?.send({ type:'event', event:{ kind:'power-used', power:'yellow' } });
+    return;
+  }
+}
+
+function updateNullPowers(state, dt){
+  const m = state.monster;
+  m.corruptedCooldown = Math.max(0, (m.corruptedCooldown||0) - dt);
+  m.visionCorruptCooldown = Math.max(0, (m.visionCorruptCooldown||0) - dt);
+  m.powerCooldown = Math.max(0, (m.powerCooldown||0) - dt);
+  m.trapCooldown = Math.max(0, (m.trapCooldown||0) - dt);
+  m.overloadCooldown = Math.max(0, (m.overloadCooldown||0) - dt);
+  m.dashStunTimer = Math.max(0, (m.dashStunTimer||0) - dt);
+  state.globalEyeTimer = Math.max(0, (state.globalEyeTimer||0) - dt);
+  state.globalEyeWarnTimer = Math.max(0, (state.globalEyeWarnTimer||0) - dt);
+  state.overloadTimer = Math.max(0, (state.overloadTimer||0) - dt);
+
+  for (const pc of state.map.computers) {
+    if (pc.blockedFor > 0) pc.blockedFor = Math.max(0, pc.blockedFor - dt);
+  }
+
+  if (m.dashTimer > 0 && m.dashStunTimer <= 0) {
+    m.dashTimer = Math.max(0, m.dashTimer - dt);
+    const speed = 16.0;
+    const dx = Math.sin(m.yaw) * speed;
+    const dz = Math.cos(m.yaw) * speed;
+    const beforeX = m.x, beforeZ = m.z;
+    moveEntity(m, dx, dz, dt, state.map.colliders, { ignoreInteriorWalls: false });
+    const moved = Math.hypot(m.x - beforeX, m.z - beforeZ);
+    if (moved < speed * dt * 0.25) {
+      m.dashTimer = 0;
+      m.dashStunTimer = 3.0;
+      showBanner('Null bateu na parede e ficou tonto!', true, 2.0);
+      audio.playError();
+    } else {
+      const targets = (state.survivors && state.survivors.length ? state.survivors : [state.survivor]).filter(s=>s && !s.eliminated && !s.captured && !s.trappedCapsule && !s.safe);
+      for (const sv of targets) {
+        if (Math.hypot(sv.x - m.x, sv.z - m.z) <= 2.2) {
+          sv.downed = true; sv.downedTimer = 15.0;
+          m.carrying = true; m.carriedSurvivor = sv; sv.captured = true;
+          m.dashTimer = 0;
+          audio.playGrab();
+          showBanner('Dash atingiu o sobrevivente! Null capturou.', false, 2.5);
+          if (state.role === 'pvp-monster') window.EFTN_NET?.send({ type:'event', event:{ kind:'monster-grab', x: sv.x, y: sv.y, z: sv.z } });
+          break;
+        }
+      }
+    }
+  }
+
+  const targets = (state.survivors && state.survivors.length ? state.survivors : [state.survivor]).filter(s=>s && !s.eliminated && !s.safe);
+  for (const trap of state.traps) {
+    if (!trap.active) continue;
+    trap.life -= dt; if (trap.life <= 0) { trap.active = false; continue; }
+    for (const sv of targets) {
+      if ((sv.trapImmuneTimer||0) > 0) continue;
+      if (sv.captured || sv.trappedCapsule) continue;
+      if (Math.hypot(sv.x - trap.x, sv.z - trap.z) <= trap.r) {
+        trap.active = false;
+        sv.trappedByRoot = 3.0;
+        sv.trapImmuneTimer = 6.0;
+        sv.vx = 0; sv.vz = 0;
+        showBanner(`${sv.name || 'Sobrevivente'} pisou na Prisao Esmeralda!`, false, 2.0);
+        if (state.role === 'monster' || state.role === 'pvp-monster') audio.playAlertPing();
+        window.EFTN_NET?.send?.({ type:'event', event:{ kind:'trap-triggered', name: sv.name || 'Sobrevivente' } });
+        break;
+      }
+    }
+  }
+  state.traps = (state.traps || []).filter(t=>t.active);
+
+  for (const sv of (state.survivors && state.survivors.length ? state.survivors : [state.survivor])) {
+    if (sv.trapImmuneTimer > 0) sv.trapImmuneTimer = Math.max(0, sv.trapImmuneTimer - dt);
+    if (sv.trappedByRoot > 0) { sv.trappedByRoot = Math.max(0, sv.trappedByRoot - dt); sv.vx = 0; sv.vz = 0; }
+  }
+
+  if (state.globalEyeWarnTimer > 0) {
+    if (state.globalEyeTimer <= 0 && !state._eyeResolved) {
+      state._eyeResolved = true;
+      for (const sv of targets) {
+        const moving = Math.hypot(sv.vx||0, sv.vz||0) > 0.25;
+        const doingPc = !!(state.hacking && state.hacking.isHacking && sv.isPlayer);
+        if (moving || doingPc) {
+          state.visionRevealTimer = 5.0;
+          state.visionRevealTarget = sv;
+          state.alerts.push({ x: sv.x, y: 2.5, z: sv.z, label: `VISÃO CORRUPTA: ${sv.name || 'Sobrevivente'}`, timer: 5.0 });
+          showBanner(`Visao Corrupta revelou ${sv.name || 'um sobrevivente'}!`, false, 2.5);
+          audio.playAlertPing();
+        }
+      }
+    }
+  } else {
+    state._eyeResolved = false;
+  }
+  if (state.visionRevealTimer > 0) {
+    state.visionRevealTimer = Math.max(0, state.visionRevealTimer - dt);
+  }
+
+  applyNullPowerAura(state);
+}
+
+function setupPowerOverlay(state){
+  const ov = document.getElementById('null-power-overlay');
+  const timerEl = document.getElementById('null-power-timer');
+  const pickedEl = document.getElementById('null-power-picked');
+  if (!ov) { state.preRoundActive = false; return; }
+  const isNull = (state.role === 'monster' || state.role === 'pvp-monster');
+  const isSurv = (state.role === 'survivor' || state.role === 'pvp-survivor' || state.role === 'infinite');
+  ov.classList.remove('hidden');
+  state.preRoundActive = true;
+  state.preRoundTimer = 10;
+  const btns = Array.from(ov.querySelectorAll('.power-pick'));
+  const setPicked = (p)=>{
+    state.monster.selectedPower = p;
+    const names = {red:'Corrupted (Vermelho)',blue:'Visao Corrupta (Azul)',purple:'Dash Absoluto (Roxo)',green:'Prisao Esmeralda (Verde)',yellow:'Sobrecarga (Amarelo)'};
+    if (pickedEl) pickedEl.innerHTML = `Poder selecionado: <b style="color:#fff;">${names[p] || p}</b>`;
+    btns.forEach(b=>{ b.style.outline = (b.dataset.power===p)?'3px solid #fff':'none'; b.style.opacity = (b.dataset.power===p)?'1':'0.75'; });
+    applyNullPowerAura(state);
+    if (state.role === 'pvp-monster') window.EFTN_NET?.send({ type:'event', event:{ kind:'power-selected', power:p } });
+  };
+  btns.forEach(b=>{
+    b.onclick = null;
+    b.disabled = !isNull;
+    b.style.cursor = isNull ? 'pointer' : 'default';
+    b.onclick = ()=>{ if (!isNull) return; setPicked(b.dataset.power); };
+  });
+  const isBotNull = (state.role === 'survivor' || state.role === 'infinite' || state.role === 'pvp-survivor');
+  const pick = isBotNull ? (['red','blue','purple','green','yellow'][Math.floor(Math.random()*5)]) : (state.monster.selectedPower || 'red');
+  setPicked(pick);
+  if (timerEl) timerEl.textContent = isNull ? 'Escolha seu poder: 10s (depois voce sera teleportado para o mapa)' : 'Null esta escolhendo um poder... 10s';
+  if (isSurv) {
+    if (pickedEl) pickedEl.innerHTML = 'Aguarde... o Null esta escolhendo o poder.';
+  }
+}
+
+function updatePowerOverlay(state, dt){
+  if (!state.preRoundActive) return;
+  state.preRoundTimer = Math.max(0, state.preRoundTimer - dt);
+  const ov = document.getElementById('null-power-overlay');
+  const timerEl = document.getElementById('null-power-timer');
+  const isNull = (state.role === 'monster' || state.role === 'pvp-monster');
+  if (timerEl) timerEl.textContent = isNull ? `Escolha seu poder: ${Math.ceil(state.preRoundTimer)}s (depois voce sera teleportado para o mapa)` : `Null esta escolhendo um poder... ${Math.ceil(state.preRoundTimer)}s`;
+  if (state.preRoundTimer <= 0) {
+    state.preRoundActive = false;
+    if (ov) ov.classList.add('hidden');
+    applyNullPowerAura(state);
+    showBanner(isNull ? `Poder escolhido: ${powerName(state.monster.selectedPower)}. Cace!` : 'O Null entrou no mapa!', isNull ? false : true, 3.0);
+  }
+}
+
+// PvP (WebSocket) - MVP
+let _netLastSend = 0;
+window.addEventListener('eftn-start-pvp', (e) => {
+  const role = e.detail?.role || 'survivor';
+  audio.init(); enterFullscreenAndLockKeys();
+  createMatch(role === 'monster' ? 'pvp-monster' : 'pvp-survivor');
+});
+
+window.addEventListener('eftn-net-message', (e) => {
+  const msg = e.detail;
+  if (!game || !game.active || !msg) return;
+  if (msg.type === 'state' && msg.state) {
+    const s = msg.state;
+    if (game.role === 'pvp-survivor') {
+      if (s.monster) Object.assign(game.monster, s.monster);
+    } else if (game.role === 'pvp-monster') {
+      if (s.survivor) {
+        const keep = { hitsTaken: game.survivor.hitsTaken, downed: game.survivor.downed, downedTimer: game.survivor.downedTimer, captured: game.survivor.captured, trappedCapsule: game.survivor.trappedCapsule, capsuleId: game.survivor.capsuleId, hpTime: game.survivor.hpTime, eliminated: game.survivor.eliminated, safe: game.survivor.safe, escaped: game.survivor.escaped };
+        if (game.monster.carrying || game.survivor.captured || game.survivor.trappedCapsule) {
+          keep.x = game.survivor.x; keep.y = game.survivor.y; keep.z = game.survivor.z; keep.yaw = game.survivor.yaw;
+        }
+        Object.assign(game.survivor, s.survivor, keep);
+      }
+      if (typeof s.completedCount === 'number') game.completedCount = s.completedCount;
+    }
+  }
+  if (msg.type === 'event' && msg.event) {
+    const ev = msg.event;
+    if (ev.kind === 'pc-completed' && game.role === 'pvp-monster') {
+      const pc = game.map.computers.find(p=>p.id===ev.pcId);
+      if (pc && !pc.completed) { pc.completed = true; pc.progress = pc.duration; onComputerCompleted(game, pc); }
+    }
+    if (ev.kind === 'power-selected') {
+      game.monster.selectedPower = ev.power || 'red';
+      applyNullPowerAura(game);
+    }
+    if (ev.kind === 'power-used') {
+      if (ev.power === 'blue') { game.globalEyeWarnTimer = 6.0; game.globalEyeTimer = 1.0; game._eyeResolved = false; showBanner('VISÃO CORRUPTA! Pare por 1s ou sera revelado!', false, 2.5); audio.playAlertPing(); }
+      if (ev.power === 'yellow') { game.overloadTimer = 5.0; for (const pc of game.map.computers) pc.blockedFor = Math.max(pc.blockedFor||0,5.0); showBanner('SOBRECARGA! Computadores bloqueados por 5s.', false, 2.5); }
+      if (ev.power === 'purple') { showBanner('Null usou Dash Absoluto!', false, 2.0); audio.playDash(); }
+      if (ev.power === 'green') { showBanner('Null armou uma Prisao Esmeralda!', false, 2.0); }
+    }
+    if (ev.kind === 'trap-triggered') {
+      showBanner(`${ev.name || 'Sobrevivente'} pisou na Prisao Esmeralda!`, false, 2.0);
+      audio.playAlertPing();
+    }
+    if (ev.kind === 'pc-failed' && (game.role === 'monster' || game.role === 'pvp-monster')) {
+      showBanner(`ALERTA! Sobrevivente errou puzzle no ${ev.pcName || 'PC'}!`, false, 4.0);
+      audio.playAlertPing();
+      if (typeof ev.x === 'number') {
+        game.alerts.push({ x: ev.x, y: 2.5, z: ev.z, label: `ALERTA! Erro no ${ev.pcName||'PC'}`, timer: 6.5 });
+        game.nullAI.notifyAt(ev.x, ev.z);
+      }
+    }
+    if (game.role === 'pvp-survivor') {
+      const s = game.survivor;
+      if (ev.kind === 'monster-hit') {
+        s.hitsTaken = ev.hitsTaken ?? s.hitsTaken;
+        s.downed = !!ev.downed;
+        s.downedTimer = ev.downedTimer ?? s.downedTimer;
+        s.invulnTimer = Math.max(s.invulnTimer || 0, 0.8);
+        showBanner(ev.downed ? 'Voce foi derrubado por Null!' : 'Null te acertou!', false, 2.2);
+        if (ev.downed) { s.crouching = false; s.crouchToggle = false; }
+      }
+      if (ev.kind === 'monster-grab') {
+        s.captured = true; s.downed = false; s.carryingBy = 'null';
+        s.x = ev.x ?? s.x; s.y = ev.y ?? s.y; s.z = ev.z ?? s.z;
+        showBanner('Null te capturou!', false, 2.0);
+      }
+      if (ev.kind === 'monster-carry') {
+        if (s.captured) { s.x = ev.x ?? s.x; s.y = ev.y ?? s.y; s.z = ev.z ?? s.z; s.yaw = ev.yaw ?? s.yaw; }
+      }
+      if (ev.kind === 'monster-deposit') {
+        s.captured = false; s.trappedCapsule = true; s.capsuleId = ev.capsuleId;
+        s.hpTime = ev.hpTime ?? 30; s.eliminated = false; s.downed = false;
+        s.x = ev.x ?? s.x; s.y = 0; s.z = ev.z ?? s.z;
+        showBanner('Voce foi colocado na capsula!', false, 3.0);
+      }
+      if (ev.kind === 'monster-drop') {
+        s.captured = false; s.y = 0; s.carryingBy = null;
+      }
+    }
+    if (ev.kind === 'match-end') {
+      if (game.active) endMatch(game, !!ev.youWon, ev.title || 'Partida encerrada', ev.desc || '');
+    }
+  }
+});
+
+requestAnimationFrame(animate);
