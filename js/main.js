@@ -1,20 +1,3 @@
-﻿window.addEventListener('error', (e) => {
-  const msg = 'Erro JS: ' + (e.message||e.error) + '\n' + (e.filename||'') + ':' + (e.lineno||'') + ':' + (e.colno||'');
-  if (window.__lastErrMsg === msg) return;
-  window.__lastErrMsg = msg;
-  const d = document.createElement('div');
-  d.style.cssText='position:fixed;left:10px;top:10px;z-index:99999;max-width:90vw;padding:10px 12px;background:#300;color:#fff;font:12px monospace;white-space:pre-wrap;border:1px solid #f66;border-radius:8px';
-  d.textContent = msg;
-  document.body.appendChild(d);
-});
-window.addEventListener('unhandledrejection', (e) => {
-  const msg = String((e.reason && (e.reason.message || e.reason)) || e.reason || '');
-  if (msg.toLowerCase().includes('pointer lock')) return;
-  const d = document.createElement('div');
-  d.style.cssText='position:fixed;left:10px;top:60px;z-index:99999;max-width:90vw;padding:10px 12px;background:#320;color:#fff;font:12px monospace;white-space:pre-wrap;border:1px solid #f96;border-radius:8px';
-  d.textContent = 'Promise rejeitada: ' + (e.reason && (e.reason.stack||e.reason.message||e.reason) || e.reason);
-  document.body.appendChild(d);
-});
 import * as THREE from '../vendor/three.module.js';
 import { SoundEngine } from './audio.js';
 import {
@@ -33,6 +16,25 @@ import {
 } from './entities.js';
 import { HackingController } from './puzzles.js';
 import { NullAI, SurvivorBotAI } from './ai.js';
+
+window.addEventListener('error', (e) => {
+  const msg = 'Erro JS: ' + (e.message||e.error) + '\n' + (e.filename||'') + ':' + (e.lineno||'') + ':' + (e.colno||'');
+  if (window.__lastErrMsg === msg) return;
+  window.__lastErrMsg = msg;
+  const d = document.createElement('div');
+  d.style.cssText='position:fixed;left:10px;top:10px;z-index:99999;max-width:90vw;padding:10px 12px;background:#300;color:#fff;font:12px monospace;white-space:pre-wrap;border:1px solid #f66;border-radius:8px';
+  d.textContent = msg;
+  document.body.appendChild(d);
+});
+window.addEventListener('unhandledrejection', (e) => {
+  const msg = String((e.reason && (e.reason.message || e.reason)) || e.reason || '');
+  if (msg.toLowerCase().includes('pointer lock')) return;
+  const d = document.createElement('div');
+  d.style.cssText='position:fixed;left:10px;top:60px;z-index:99999;max-width:90vw;padding:10px 12px;background:#320;color:#fff;font:12px monospace;white-space:pre-wrap;border:1px solid #f96;border-radius:8px';
+  d.textContent = 'Promise rejeitada: ' + (e.reason && (e.reason.stack||e.reason.message||e.reason) || e.reason);
+  document.body.appendChild(d);
+});
+
 
 // ReferÃªncias DOM
 const canvas = document.getElementById('game-canvas');
