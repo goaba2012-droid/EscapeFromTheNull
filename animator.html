@@ -63,6 +63,9 @@
         <label style="margin-top:6px;">Rot X</label><input id="bx" type="range" min="-3.14" max="3.14" step="0.01" value="0" />
         <label>Rot Y</label><input id="by" type="range" min="-3.14" max="3.14" step="0.01" value="0" />
         <label>Rot Z</label><input id="bz" type="range" min="-3.14" max="3.14" step="0.01" value="0" />
+        <label style="margin-top:8px;">Pos X</label><input id="pxp" type="range" min="-3" max="3" step="0.01" value="0" />
+        <label>Pos Y</label><input id="pyp" type="range" min="-3" max="3" step="0.01" value="0" />
+        <label>Pos Z</label><input id="pzp" type="range" min="-3" max="3" step="0.01" value="0" />
       </div>
       <div class="row">
         <label>Animação por frames (código)</label>
@@ -104,6 +107,7 @@
     const scaleEl = document.getElementById('scale');
     const boneSelect = document.getElementById('boneSelect');
     const bx = document.getElementById('bx'), by = document.getElementById('by'), bz = document.getElementById('bz');
+    const pxp = document.getElementById('pxp'), pyp = document.getElementById('pyp'), pzp = document.getElementById('pzp');
     const animNameEl = document.getElementById('animName');
     const frameMsEl = document.getElementById('frameMs');
     const addFrameBtn = document.getElementById('addFrame');
@@ -299,14 +303,16 @@
       const b = bones[Number(boneSelect.value)];
       if (!b) return;
       b.rotation.x = Number(bx.value); b.rotation.y = Number(by.value); b.rotation.z = Number(bz.value);
+      b.position.x = Number(pxp.value); b.position.y = Number(pyp.value); b.position.z = Number(pzp.value);
     }
     boneSelect.addEventListener('change', () => {
       const b = bones[Number(boneSelect.value)];
       if (!b) return;
       bx.value = b.rotation.x; by.value = b.rotation.y; bz.value = b.rotation.z;
-      setStatus(`Osso selecionado: ${b.name || b.type}`);
+      pxp.value = b.position.x; pyp.value = b.position.y; pzp.value = b.position.z;
+      setStatus(`Parte selecionada: ${b.name || b.type}`);
     });
-    [bx,by,bz].forEach(el => el.addEventListener('input', applyBone));
+    [bx,by,bz,pxp,pyp,pzp].forEach(el => el.addEventListener('input', applyBone));
     rotY.addEventListener('input', ()=>{ if(model) model.rotation.y = Number(rotY.value); });
     scaleEl.addEventListener('input', ()=>{ if(model) model.scale.setScalar(Number(scaleEl.value)); });
 
