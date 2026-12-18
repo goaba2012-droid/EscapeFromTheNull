@@ -972,11 +972,13 @@ function updatePlayerMonster(state, dt) {
   const m = state.monster;
   if (m.dashStunTimer > 0) {
     m.vx = 0; m.vz = 0; m.sprinting = false;
+    audio.stopFootstep();
     return;
   }
   if (m.dashTimer > 0) {
     // dash controla movimento
     m.yaw = state.cameraYaw + Math.PI;
+    audio.stopFootstep();
     return;
   }
   const dir = getMoveInputVector(state.cameraYaw);
@@ -996,12 +998,14 @@ function updatePlayerMonster(state, dt) {
       }
     }
   }
-  if (dir.moving && m.grounded) {
+  if (dir.moving && m.grounded && !m.carrying) {
     state.footstepTimer -= dt;
     if (state.footstepTimer <= 0) {
       audio.playFootstep(true, m.sprinting, false);
       state.footstepTimer = m.sprinting ? 0.28 : 0.44;
     }
+  } else {
+    audio.stopFootstep();
   }
 }
 
@@ -1264,6 +1268,7 @@ requestAnimationFrame(animate);
       monster.vx = 0; monster.vz = 0;
       survivor.vx = 0; survivor.vz = 0;
       for (const bot of (game.survivorBots || [])) { bot.survivor.vx = 0; bot.survivor.vz = 0; }
+      audio.stopFootstep?.();
     } else if (game.role === 'monster') {
       updateNullPowers(game, dt);
       updatePlayerMonster(game, dt);

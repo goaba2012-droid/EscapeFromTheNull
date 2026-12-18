@@ -270,15 +270,41 @@ export class SoundEngine {
   }
 
   playFootstep(isMonster, isSprinting, isCrouching) {
-    if (this._playCustom('footstep', 0.35)) return;
     if (!this.ctx) return;
     if (isMonster) {
+      // som customizado de passo só para o Null
+      const base = this.customSounds?.['footstep'];
+      if (base && !this.muted) {
+        try {
+          if (this._footstepAudio && !this._footstepAudio.paused) {
+            // já está tocando; só ajusta volume
+            this._footstepAudio.volume = isSprinting ? 0.75 : 0.55;
+            return;
+          }
+          const a = base.cloneNode();
+          a.loop = true;
+          a.volume = isSprinting ? 0.75 : 0.55;
+          a.play().catch(()=>{});
+          this._footstepAudio = a;
+          return;
+        } catch {}
+      }
       const vol = isSprinting ? 0.24 : 0.14;
       this._tone(isSprinting ? 85 : 70, 26, 0.12, 'triangle', vol);
     } else {
       const vol = isCrouching ? 0.045 : 0.11;
       this._tone(isCrouching ? 140 : 190, 65, 0.07, 'sine', vol);
     }
+  }
+
+  stopFootstep(){
+    try {
+      if (this._footstepAudio) {
+        this._footstepAudio.pause();
+        this._footstepAudio.currentTime = 0;
+        this._footstepAudio = null;
+      }
+    } catch {}
   }
 
   playJump(isMonster) {
