@@ -1675,6 +1675,23 @@ function updateNullPowers(state, dt){
       m.dashStunTimer = 3.0;
       showBanner('Null bateu na parede e ficou tonto!', true, 2.0);
       audio.playError();
+      try {
+        const impactX = m.x + Math.sin(m.yaw) * 1.5;
+        const impactZ = m.z + Math.cos(m.yaw) * 1.5;
+        const holeGeo = new THREE.CircleGeometry(0.75, 20);
+        const holeMat = new THREE.MeshBasicMaterial({ color: 0x050505, side: THREE.DoubleSide });
+        const hole = new THREE.Mesh(holeGeo, holeMat);
+        hole.position.set(impactX, 1.4, impactZ);
+        hole.rotation.y = m.yaw + Math.PI;
+        state.map.scene.add(hole);
+        const ring = new THREE.Mesh(new THREE.RingGeometry(0.75, 0.98, 20), new THREE.MeshBasicMaterial({ color: 0x4b5563, side: THREE.DoubleSide }));
+        ring.position.copy(hole.position);
+        ring.rotation.copy(hole.rotation);
+        ring.position.y += 0.01;
+        state.map.scene.add(ring);
+        m.x = beforeX - Math.sin(m.yaw) * 0.35;
+        m.z = beforeZ - Math.cos(m.yaw) * 0.35;
+      } catch {}
     } else {
       const targets = (state.survivors && state.survivors.length ? state.survivors : [state.survivor]).filter(s=>s && !s.eliminated && !s.captured && !s.trappedCapsule && !s.safe);
       for (const sv of targets) {

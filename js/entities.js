@@ -139,6 +139,19 @@ export function createNullMesh(scene) {
   corruptedGroup.visible = false;
   root.add(corruptedGroup);
 
+  // estrelas de stun
+  const stunStars = new THREE.Group();
+  stunStars.visible = false;
+  stunStars.position.set(0, 3.1, 0);
+  root.add(stunStars);
+  const starMats = [];
+  for (let i=0;i<3;i++){
+    const s = new THREE.Mesh(new THREE.OctahedronGeometry(0.12,0), new THREE.MeshBasicMaterial({ color: 0xfff36a }));
+    s.userData.a = (i/3)*Math.PI*2;
+    stunStars.add(s);
+    starMats.push(s.material);
+  }
+
   scene.add(root);
 
   return {
@@ -155,6 +168,7 @@ export function createNullMesh(scene) {
     auraSphere,
     groundRing,
     shards,
+    stunStars,
   };
 }
 
@@ -205,19 +219,19 @@ export function updateNullVisuals(meshObj, state, time, showBody = true) {
   core.rotation.y = time * (isDashing ? 8 : 2.5);
   core.position.y = 1.32 + Math.sin(time * (isDashing ? 8 : 3.2)) * (isDashing ? 0.12 : 0.05);
 
-  // animações de poder
-  if (isDashing) {
-    bodyGroup.rotation.x = -0.28 + Math.sin(time * 20) * 0.03;
-    bodyGroup.rotation.z = Math.sin(time * 10) * 0.06;
-    root.position.y = (state.y || 0);
-  } else if (isStunned) {
-    bodyGroup.rotation.x = 0.22;
-    bodyGroup.rotation.z = Math.sin(time * 14) * 0.28;
-    bodyGroup.rotation.y = Math.sin(time * 6) * 0.15;
-  } else {
-    bodyGroup.rotation.x = 0;
-    bodyGroup.rotation.z = 0;
-    // não zera bodyGroup.rotation.y aqui (não usado)
+  // estrelas de stun
+  const stunStars = meshObj.stunStars;
+  if (stunStars) {
+    stunStars.visible = isStunned;
+    if (isStunned) {
+      stunStars.position.y = 3.15 + Math.sin(time*4)*0.05;
+      stunStars.children.forEach((s, idx)=>{
+        const a = time*5 + idx*(Math.PI*2/3);
+        s.position.set(Math.cos(a)*0.45, Math.sin(time*8+idx)*0.08, Math.sin(a)*0.45);
+        s.rotation.y = time*6;
+        s.rotation.x = time*4;
+      });
+    }
   }
 
   for (let i = 0; i < shards.length; i++) {
@@ -237,6 +251,33 @@ export function updateNullVisuals(meshObj, state, time, showBody = true) {
   const stride = moving ? Math.sin(time * (state.sprinting ? 13 : 8)) * 0.72 : 0;
   const bob = moving ? Math.sin(time * (state.sprinting ? 13 : 8) * 2) * 0.03 : Math.sin(time * 2) * 0.01;
   bodyGroup.position.y = bob;
+
+  if (isDashing) {
+    // pose "voando": corpo para tras, braços para frente
+    bodyGroup.rotation.x = 0.55;
+    bodyGroup.rotation.z = Math.sin(time * 10) * 0.04;
+    bodyGroup.position.y = bob + 0.1;
+    leftArmPivot.rotation.x = -1.55;
+    rightArmPivot.rotation.x = -1.55;
+    leftArmPivot.rotation.z = 0.15;
+    rightArmPivot.rotation.z = -0.15;
+    leftLegPivot.rotation.x = 0.35;
+    rightLegPivot.rotation.x = -0.15;
+    return;
+  }
+  if (isStunned) {
+    bodyGroup.rotation.x = 0.18;
+    bodyGroup.rotation.z = Math.sin(time * 14) * 0.25;
+    bodyGroup.position.y = bob;
+    leftArmPivot.rotation.x = -0.2 + Math.sin(time*10)*0.15;
+    rightArmPivot.rotation.x = -0.2 - Math.sin(time*10)*0.15;
+    leftArmPivot.rotation.z = 0;
+    rightArmPivot.rotation.z = 0;
+    leftLegPivot.rotation.x = 0.05;
+    rightLegPivot.rotation.x = -0.05;
+    return;
+  }
+
   leftLegPivot.rotation.x = stride;
   rightLegPivot.rotation.x = -stride;
 
