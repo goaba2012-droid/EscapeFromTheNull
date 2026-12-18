@@ -29,6 +29,11 @@
         <label>Modelo (.glb/.gltf)</label>
         <input id="file" type="file" accept=".glb,.gltf,.png,.bin" multiple />
       </div>
+      <div class="row">
+        <label>Modelos do jogo (prontos)</label>
+        <button id="loadNull" class="secondary" type="button">Carregar Null</button>
+        <button id="loadSurvivor" class="secondary" type="button">Carregar Sobrevivente</button>
+      </div>
       <div id="drop" class="small">Ou arraste os arquivos aqui</div>
       <div class="row">
         <label>Animação</label>
@@ -102,6 +107,71 @@
     const loader = new GLTFLoader();
     const clock = new THREE.Clock();
     let mixer = null, currentAction = null, model = null, clips = [], bones = [];
+    const loadNullBtn = document.getElementById('loadNull');
+    const loadSurvivorBtn = document.getElementById('loadSurvivor');
+
+    function makeBuiltinNull(){
+      const root = new THREE.Group();
+      root.name = 'NullRoot';
+      const body = new THREE.Group(); body.name='body'; root.add(body);
+      const matBlack = new THREE.MeshStandardMaterial({ color:0x0b0b10, roughness:0.7, metalness:0.2 });
+      const matRed = new THREE.MeshStandardMaterial({ color:0xff1e2d, emissive:0x7a0008, roughness:0.35 });
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(1.0,1.2,0.6), matBlack); torso.position.y=1.35; torso.name='torso'; body.add(torso);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.7,0.7,0.7), matBlack); head.position.y=2.2; head.name='head'; body.add(head);
+      const eye1 = new THREE.Mesh(new THREE.BoxGeometry(0.12,0.08,0.05), matRed); eye1.position.set(-0.15,2.25,0.36); head.add(eye1);
+      const eye2 = eye1.clone(); eye2.position.x=0.15; head.add(eye2);
+      function limb(name,x,y,ry=0){
+        const g=new THREE.Group(); g.name=name; g.position.set(x,y,0);
+        const m=new THREE.Mesh(new THREE.BoxGeometry(0.28,0.9,0.28), matBlack); m.position.y=-0.45; m.name=name+'_mesh'; g.add(m); body.add(g); return g;
+      }
+      limb('arm_left',-0.72,1.85); limb('arm_right',0.72,1.85);
+      limb('leg_left',-0.25,0.85); limb('leg_right',0.25,0.85);
+      const aura = new THREE.Mesh(new THREE.SphereGeometry(0.95,14,14), new THREE.MeshBasicMaterial({color:0xff1122,wireframe:true,transparent:true,opacity:0.2})); aura.position.y=1.2; aura.name='aura'; body.add(aura);
+      return root;
+    }
+
+    function makeBuiltinSurvivor(){
+      const root = new THREE.Group(); root.name='SurvivorRoot';
+      const body = new THREE.Group(); body.name='body'; root.add(body);
+      const jacket = new THREE.MeshStandardMaterial({ color:0x2563eb, roughness:0.75 });
+      const pants = new THREE.MeshStandardMaterial({ color:0x1e293b, roughness:0.85 });
+      const skin = new THREE.MeshStandardMaterial({ color:0xe2b698, roughness:0.7 });
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.8,1.0,0.45), jacket); torso.position.y=1.25; torso.name='torso'; body.add(torso);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.55,0.55,0.55), skin); head.position.y=1.95; head.name='head'; body.add(head);
+      function limb(name,x,y,w,h,d,mat){
+        const g=new THREE.Group(); g.name=name; g.position.set(x,y,0);
+        const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat); m.position.y=-h/2; m.name=name+'_mesh'; g.add(m); body.add(g); return g;
+      }
+      limb('arm_left',-0.55,1.65,0.2,0.75,0.2,jacket);
+      limb('arm_right',0.55,1.65,0.2,0.75,0.2,jacket);
+      limb('leg_left',-0.18,0.75,0.24,0.75,0.24,pants);
+      limb('leg_right',0.18,0.75,0.24,0.75,0.24,pants);
+      return root;
+    }
+
+    function loadBuiltin(factory, label){
+      clearModel();
+      model = factory();
+      scene.add(model);
+      const box = new THREE.Box3().setFromObject(model);
+      const size = new THREE.Vector3(); box.getSize(size);
+      const center = new THREE.Vector3(); box.getCenter(center);
+      model.position.sub(center);
+      model.position.y += size.y/2;
+      const maxDim = Math.max(size.x,size.y,size.z) || 1;
+      const s = 2 / maxDim;
+      model.scale.setScalar(s);
+      scaleEl.value = String(s);
+      rotY.value = "0";
+      clips = []; mixer = null; currentAction = null;
+      animSelect.innerHTML = '<option value="">(nenhuma)</option>';
+      bones = [];
+      model.traverse(o => { if (o.isObject3D) bones.push(o); });
+      const seen = new Set(); bones = bones.filter(b => { const k=b.uuid; if(seen.has(k)) return false; seen.add(k); return b.name; });
+      boneSelect.innerHTML = '<option value="">(nenhum)</option>' + bones.slice(0,300).map((b,i)=>`<option value="${i}">${b.name}</option>`).join('');
+      setStatus(label + ' carregado (modelo do jogo). Sem animacoes GLB; use selecao de osso para testar poses.');
+    }
+
 
     function setStatus(t){ statusEl.textContent = 'Status: ' + t; }
 
@@ -175,6 +245,8 @@
     }
 
     fileEl.addEventListener('change', e => loadFromFiles(e.target.files));
+    loadNullBtn.addEventListener('click', () => loadBuiltin(makeBuiltinNull, 'Null'));
+    loadSurvivorBtn.addEventListener('click', () => loadBuiltin(makeBuiltinSurvivor, 'Sobrevivente'));
     animSelect.addEventListener('change', e => { if (e.target.value !== '') playAnim(Number(e.target.value)); });
     speedEl.addEventListener('input', () => { speedVal.textContent = Number(speedEl.value).toFixed(2); if (currentAction) currentAction.timeScale = Number(speedEl.value); });
     playBtn.addEventListener('click', () => { if (currentAction) currentAction.paused = !currentAction.paused; });
