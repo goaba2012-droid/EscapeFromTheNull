@@ -58,11 +58,27 @@
       </div>
       <div class="row">
         <label>Pose rápida (teste)</label>
-        <div class="small">Depois de carregar, selecione um osso/bone:</div>
+        <div class="small">Depois de carregar, selecione uma parte:</div>
         <select id="boneSelect"><option value="">(nenhum)</option></select>
         <label style="margin-top:6px;">Rot X</label><input id="bx" type="range" min="-3.14" max="3.14" step="0.01" value="0" />
         <label>Rot Y</label><input id="by" type="range" min="-3.14" max="3.14" step="0.01" value="0" />
         <label>Rot Z</label><input id="bz" type="range" min="-3.14" max="3.14" step="0.01" value="0" />
+      </div>
+      <div class="row">
+        <label>Animação por frames (código)</label>
+        <label>Nome da animação</label>
+        <input id="animName" value="dash" />
+        <label style="margin-top:6px;">Tempo do frame (ms)</label>
+        <input id="frameMs" type="number" value="100" />
+        <button id="addFrame" type="button">Salvar frame</button>
+        <button id="playFrames" type="button" class="secondary">Play frames</button>
+        <button id="clearFrames" type="button" class="secondary">Limpar frames</button>
+        <button id="exportCode" type="button">Gerar código</button>
+        <div class="small" id="framesInfo">Frames: 0</div>
+      </div>
+      <div class="row">
+        <label>Código gerado (copie e me mande)</label>
+        <textarea id="codeOut" style="width:100%;min-height:180px;background:#020617;color:#cbd5e1;border:1px solid #334155;border-radius:8px;padding:8px;box-sizing:border-box;"></textarea>
       </div>
       <div class="small" id="status">Status: pronto.</div>
     </div>
@@ -86,6 +102,14 @@
     const scaleEl = document.getElementById('scale');
     const boneSelect = document.getElementById('boneSelect');
     const bx = document.getElementById('bx'), by = document.getElementById('by'), bz = document.getElementById('bz');
+    const animNameEl = document.getElementById('animName');
+    const frameMsEl = document.getElementById('frameMs');
+    const addFrameBtn = document.getElementById('addFrame');
+    const playFramesBtn = document.getElementById('playFrames');
+    const clearFramesBtn = document.getElementById('clearFrames');
+    const exportCodeBtn = document.getElementById('exportCode');
+    const framesInfo = document.getElementById('framesInfo');
+    const codeOut = document.getElementById('codeOut');
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -107,6 +131,10 @@
     const loader = new GLTFLoader();
     const clock = new THREE.Clock();
     let mixer = null, currentAction = null, model = null, clips = [], bones = [];
+    let frames = [];
+    let playingFrames = false;
+    let frameTimer = 0;
+    let frameIndex = 0;
     const loadNullBtn = document.getElementById('loadNull');
     const loadSurvivorBtn = document.getElementById('loadSurvivor');
 
@@ -270,6 +298,56 @@
     view.addEventListener('dragover', e=>{ e.preventDefault(); });
     view.addEventListener('drop', e=>{ e.preventDefault(); loadFromFiles(e.dataTransfer.files); });
 
+    function capturePose(){
+      const pose = {};
+      if (!model) return pose;
+      model.traverse(o => {
+        if (o.name && (o.isGroup || o.isBone || o.isMesh || o.type === 'Group')) {
+          pose[o.name] = { rx:+o.rotation.x.toFixed(4), ry:+o.rotation.y.toFixed(4), rz:+o.rotation.z.toFixed(4), px:+o.position.x.toFixed(4), py:+o.position.y.toFixed(4), pz:+o.position.z.toFixed(4) };
+        }
+      });
+      return pose;
+    }
+
+    function applyPose(pose){
+      if (!model || !pose) return;
+      model.traverse(o => {
+        const p = pose[o.name];
+        if (!p) return;
+        o.rotation.set(p.rx||0, p.ry||0, p.rz||0);
+        if (typeof p.px === 'number') o.position.set(p.px, p.py, p.pz);
+      });
+    }
+
+    function updateFramesInfo(){ framesInfo.textContent = `Frames: ${frames.length}`; }
+
+    addFrameBtn?.addEventListener('click', () => {
+      if (!model) { setStatus('Carregue um modelo primeiro.'); return; }
+      const ms = Math.max(16, Number(frameMsEl.value)||100);
+      frames.push({ t: frames.length ? (frames[frames.length-1].t + ms) : 0, pose: capturePose() });
+      updateFramesInfo();
+      setStatus(`Frame salvo (${frames.length}).`);
+    });
+
+    clearFramesBtn?.addEventListener('click', () => { frames=[]; frameIndex=0; playingFrames=false; updateFramesInfo(); codeOut.value=''; setStatus('Frames limpos.'); });
+
+    playFramesBtn?.addEventListener('click', () => {
+      if (!frames.length) { setStatus('Sem frames.'); return; }
+      playingFrames = !playingFrames; frameIndex = 0; frameTimer = 0;
+      setStatus(playingFrames ? 'Tocando frames...' : 'Pausado.');
+    });
+
+    exportCodeBtn?.addEventListener('click', () => {
+      const name = (animNameEl.value || 'anim').replace(/[^a-zA-Z0-9_]/g,'_');
+      const data = {
+        name,
+        frames: frames.map(f => ({ t: f.t, pose: f.pose }))
+      };
+      const json = JSON.stringify(data, null, 2);
+      codeOut.value = `// Cole isso para eu integrar no jogo\n// Animacao: ${name}\nconst ${name}Frames = ${json};\n`;
+      setStatus('Codigo gerado. Copie e me envie.');
+    });
+
     window.addEventListener('resize', () => {
       renderer.setSize(view.clientWidth, view.clientHeight);
       camera.aspect = view.clientWidth / view.clientHeight; camera.updateProjectionMatrix();
@@ -279,6 +357,14 @@
       requestAnimationFrame(animate);
       const dt = clock.getDelta();
       if (mixer) mixer.update(dt);
+      if (playingFrames && frames.length) {
+        frameTimer += dt * 1000;
+        const current = frames[frameIndex];
+        const next = frames[Math.min(frameIndex+1, frames.length-1)];
+        if (current) applyPose(current.pose);
+        if (next && frameTimer >= next.t) { frameIndex++; frameTimer = next.t; }
+        if (frameIndex >= frames.length - 1) { frameIndex = 0; frameTimer = 0; }
+      }
       renderer.render(scene, camera);
     }
     animate();
