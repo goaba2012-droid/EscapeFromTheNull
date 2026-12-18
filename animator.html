@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Animator - Escape From The Null</title>
+  <style>
+    body { margin:0; font-family: Arial, sans-serif; background:#0f172a; color:#e5e7eb; }
+    #wrap { display:grid; grid-template-columns: 320px 1fr; height:100vh; }
+    #panel { padding:14px; border-right:1px solid #334155; overflow:auto; background:#111827; }
+    #view { position:relative; }
+    canvas { display:block; width:100%; height:100%; }
+    h2 { margin:0 0 10px 0; font-size:20px; }
+    .row { margin-bottom:10px; }
+    label { display:block; font-size:12px; color:#93c5fd; margin-bottom:4px; }
+    input, select, button { width:100%; padding:8px; border-radius:8px; border:1px solid #334155; background:#0b1220; color:#fff; box-sizing:border-box; }
+    button { cursor:pointer; background:#1d4ed8; border:none; margin-top:6px; }
+    button.secondary { background:#334155; }
+    .small { font-size:12px; color:#cbd5e1; line-height:1.4; }
+    #drop { border:1px dashed #475569; padding:10px; border-radius:8px; text-align:center; margin-bottom:10px; }
+  </style>
+</head>
+<body>
+  <div id="wrap">
+    <div id="panel">
+      <h2>Animator / Viewer</h2>
+      <div class="small">Carregue um <b>.glb/.gltf</b> exportado do Blockbench, teste animações e ajuste velocidade. Depois me mande o arquivo que eu integro no jogo.</div>
+      <div class="row" style="margin-top:10px;">
+        <label>Modelo (.glb/.gltf)</label>
+        <input id="file" type="file" accept=".glb,.gltf,.png,.bin" multiple />
+      </div>
+      <div id="drop" class="small">Ou arraste os arquivos aqui</div>
+      <div class="row">
+        <label>Animação</label>
+        <select id="animSelect"><option value="">(nenhuma)</option></select>
+      </div>
+      <div class="row">
+        <label>Velocidade</label>
+        <input id="speed" type="range" min="0" max="2" step="0.05" value="1" />
+        <div class="small" id="speedVal">1.00</div>
+      </div>
+      <div class="row">
+        <button id="play">Play/Pause</button>
+        <button id="stop" class="secondary">Stop</button>
+      </div>
+      <div class="row">
+        <label>Rotação modelo (Y)</label>
+        <input id="rotY" type="range" min="-3.14" max="3.14" step="0.01" value="0" />
+      </div>
+      <div class="row">
+        <label>Escala</label>
+        <input id="scale" type="range" min="0.1" max="5" step="0.05" value="1" />
+      </div>
+      <div class="row">
+        <label>Pose rápida (teste)</label>
+        <div class="small">Depois de carregar, selecione um osso/bone:</div>
+        <select id="boneSelect"><option value="">(nenhum)</option></select>
+        <label style="margin-top:6px;">Rot X</label><input id="bx" type="range" min="-3.14" max="3.14" step="0.01" value="0" />
+        <label>Rot Y</label><input id="by" type="range" min="-3.14" max="3.14" step="0.01" value="0" />
+        <label>Rot Z</label><input id="bz" type="range" min="-3.14" max="3.14" step="0.01" value="0" />
+      </div>
+      <div class="small" id="status">Status: pronto.</div>
+    </div>
+    <div id="view"></div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'https://unpkg.com/three@0.160.0/build/three.module.js';
+    import { OrbitControls } from 'https://unpkg.com/three@0.160.0/examples/jsm/controls/OrbitControls.js';
+    import { GLTFLoader } from 'https://unpkg.com/three@0.160.0/examples/jsm/loaders/GLTFLoader.js';
+
+    const view = document.getElementById('view');
+    const statusEl = document.getElementById('status');
+    const fileEl = document.getElementById('file');
+    const animSelect = document.getElementById('animSelect');
+    const speedEl = document.getElementById('speed');
+    const speedVal = document.getElementById('speedVal');
+    const playBtn = document.getElementById('play');
+    const stopBtn = document.getElementById('stop');
+    const rotY = document.getElementById('rotY');
+    const scaleEl = document.getElementById('scale');
+    const boneSelect = document.getElementById('boneSelect');
+    const bx = document.getElementById('bx'), by = document.getElementById('by'), bz = document.getElementById('bz');
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setSize(view.clientWidth, view.clientHeight);
+    view.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x1e293b);
+    const camera = new THREE.PerspectiveCamera(60, view.clientWidth / view.clientHeight, 0.1, 200);
+    camera.position.set(3, 2, 4);
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 1, 0); controls.update();
+
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x334155, 1.2));
+    const dir = new THREE.DirectionalLight(0xffffff, 1.2); dir.position.set(5,8,5); scene.add(dir);
+    const grid = new THREE.GridHelper(20, 20, 0x475569, 0x334155); scene.add(grid);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(20,20), new THREE.MeshStandardMaterial({color:0x0f172a})); ground.rotation.x = -Math.PI/2; ground.position.y=0; scene.add(ground);
+
+    const loader = new GLTFLoader();
+    const clock = new THREE.Clock();
+    let mixer = null, currentAction = null, model = null, clips = [], bones = [];
+
+    function setStatus(t){ statusEl.textContent = 'Status: ' + t; }
+
+    function clearModel(){
+      if (model) { scene.remove(model); model = null; }
+      mixer = null; currentAction = null; clips = []; bones = [];
+      animSelect.innerHTML = '<option value="">(nenhuma)</option>';
+      boneSelect.innerHTML = '<option value="">(nenhum)</option>';
+    }
+
+    function loadFromFiles(fileList){
+      const files = Array.from(fileList || []);
+      if (!files.length) return;
+      // create URL map for gltf + external resources
+      const map = {};
+      for (const f of files) map[f.name] = URL.createObjectURL(f);
+      const glb = files.find(f => f.name.toLowerCase().endsWith('.glb'));
+      const gltf = files.find(f => f.name.toLowerCase().endsWith('.gltf'));
+      const main = glb || gltf;
+      if (!main) { setStatus('Selecione um .glb ou .gltf (pode selecionar junto .bin/.png).'); return; }
+      const url = map[main.name];
+
+      const manager = new THREE.LoadingManager();
+      manager.setURLModifier((u) => {
+        const name = u.split('/').pop().split('?')[0];
+        return map[name] || u;
+      });
+      const l = new GLTFLoader(manager);
+      setStatus('Carregando...');
+      l.load(url, (gltfObj) => {
+        clearModel();
+        model = gltfObj.scene;
+        scene.add(model);
+        // center/scale roughly
+        const box = new THREE.Box3().setFromObject(model);
+        const size = new THREE.Vector3(); box.getSize(size);
+        const center = new THREE.Vector3(); box.getCenter(center);
+        model.position.sub(center);
+        model.position.y += size.y/2;
+        const maxDim = Math.max(size.x,size.y,size.z) || 1;
+        const s = 2 / maxDim;
+        model.scale.setScalar(s);
+        scaleEl.value = String(s);
+        rotY.value = "0";
+
+        clips = gltfObj.animations || [];
+        animSelect.innerHTML = '<option value="">(nenhuma)</option>' + clips.map((c,i)=>`<option value="${i}">${c.name || ('anim_'+i)}</option>`).join('');
+        mixer = clips.length ? new THREE.AnimationMixer(model) : null;
+        if (clips.length) { animSelect.value = "0"; playAnim(0); }
+
+        bones = [];
+        model.traverse(o => { if (o.isBone || o.isSkinnedMesh || o.type === 'Bone' || (o.children && o.children.length && o !== model)) bones.push(o); });
+        // unique by name/id
+        const seen = new Set();
+        bones = bones.filter(b => { const k=b.uuid; if(seen.has(k)) return false; seen.add(k); return true; });
+        boneSelect.innerHTML = '<option value="">(nenhum)</option>' + bones.slice(0,300).map((b,i)=>`<option value="${i}">${b.name || b.type || ('obj_'+i)}</option>`).join('');
+
+        setStatus(`Modelo carregado. Animacoes: ${clips.length}. Objetos: ${bones.length}.`);
+      }, undefined, (err) => {
+        console.error(err);
+        setStatus('Erro ao carregar modelo. Veja console (F12).');
+      });
+    }
+
+    function playAnim(index){
+      if (!mixer || !clips[index]) return;
+      if (currentAction) currentAction.fadeOut(0.2);
+      currentAction = mixer.clipAction(clips[index]);
+      currentAction.reset().fadeIn(0.2).play();
+      currentAction.timeScale = parseFloat(speedEl.value || '1');
+    }
+
+    fileEl.addEventListener('change', e => loadFromFiles(e.target.files));
+    animSelect.addEventListener('change', e => { if (e.target.value !== '') playAnim(Number(e.target.value)); });
+    speedEl.addEventListener('input', () => { speedVal.textContent = Number(speedEl.value).toFixed(2); if (currentAction) currentAction.timeScale = Number(speedEl.value); });
+    playBtn.addEventListener('click', () => { if (currentAction) currentAction.paused = !currentAction.paused; });
+    stopBtn.addEventListener('click', () => { if (currentAction) { currentAction.stop(); currentAction.reset(); } });
+
+    function applyBone(){
+      const b = bones[Number(boneSelect.value)];
+      if (!b) return;
+      b.rotation.x = Number(bx.value); b.rotation.y = Number(by.value); b.rotation.z = Number(bz.value);
+    }
+    boneSelect.addEventListener('change', () => {
+      const b = bones[Number(boneSelect.value)];
+      if (!b) return;
+      bx.value = b.rotation.x; by.value = b.rotation.y; bz.value = b.rotation.z;
+      setStatus(`Osso selecionado: ${b.name || b.type}`);
+    });
+    [bx,by,bz].forEach(el => el.addEventListener('input', applyBone));
+    rotY.addEventListener('input', ()=>{ if(model) model.rotation.y = Number(rotY.value); });
+    scaleEl.addEventListener('input', ()=>{ if(model) model.scale.setScalar(Number(scaleEl.value)); });
+
+    view.addEventListener('dragover', e=>{ e.preventDefault(); });
+    view.addEventListener('drop', e=>{ e.preventDefault(); loadFromFiles(e.dataTransfer.files); });
+
+    window.addEventListener('resize', () => {
+      renderer.setSize(view.clientWidth, view.clientHeight);
+      camera.aspect = view.clientWidth / view.clientHeight; camera.updateProjectionMatrix();
+    });
+
+    function animate(){
+      requestAnimationFrame(animate);
+      const dt = clock.getDelta();
+      if (mixer) mixer.update(dt);
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>
