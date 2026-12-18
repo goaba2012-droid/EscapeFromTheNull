@@ -1415,8 +1415,9 @@ requestAnimationFrame(animate);
             continue;
           }
           sv.escaped = true;
-          if (game.role === 'survivor') endMatch(game, true, 'VOCE ESCAPOU!', `Voce hackeou ${game.completedCount} computadores e fugiu pela ${door.name}!`);
-          else endMatch(game, false, 'O SOBREVIVENTE ESCAPOU!', `O bot hackeou ${game.completedCount} computadores e fugiu pela ${door.name}.`);
+          if (game.role === 'survivor' || game.role === 'pvp-survivor') endMatch(game, true, 'VOCE ESCAPOU!', `Voce hackeou ${game.completedCount} computadores e fugiu pela ${door.name}!`);
+          else if (game.role === 'monster' || game.role === 'pvp-monster') endMatch(game, false, 'O SOBREVIVENTE ESCAPOU!', `O sobrevivente hackeou ${game.completedCount} computadores e fugiu pela ${door.name}.`);
+          else endMatch(game, false, 'O SOBREVIVENTE ESCAPOU!', `Um sobrevivente fugiu pela ${door.name}.`);
           return;
         }
       }
