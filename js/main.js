@@ -886,6 +886,7 @@ function activateCorrupted(state) {
   m.corruptedTimer = 5.0;
   m.corruptedCooldown = 25.0;
   audio.playAlertPing();
+  audio.playCorrupted();
   if (state.role === 'monster' || state.role === 'pvp-monster') showBanner('CORRUPTED ATIVO! Voce pode atravessar paredes por 5s.', true, 2.5);
 }
 
@@ -1612,7 +1613,7 @@ function useNullPower(state){
     state.globalEyeWarnTimer = 6.0;
     state._eyeResolved = false;
     showBanner('VISÃO CORRUPTA! Se mexer, sua posicao sera revelada.', false, 2.5);
-    audio.playAlertPing();
+    audio.playEyeOpen();
     window.EFTN_NET?.send({ type:'event', event:{ kind:'power-used', power:'blue' } });
     return;
   }

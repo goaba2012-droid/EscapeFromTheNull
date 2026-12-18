@@ -85,6 +85,9 @@ export class SoundEngine {
   }
   playWin(){ if (this._playCustom('win',0.9)) return; this._tone(660,0.12,'sine',0.08); }
   playLose(){ if (this._playCustom('lose',0.9)) return; this._tone(110,0.25,'sawtooth',0.08); }
+  playCorrupted(){ if (this._playCustom('corrupted',0.9)) return; }
+  playEyeOpen(){ if (this._playCustom('eyeOpen',0.9)) return; this.playAlertPing(); }
+  playComputerLoop(){ return this._playCustom('computerLoop',0.5); }
 
   setMuted(muted) {
     this.muted = muted;
