@@ -197,11 +197,28 @@ export function updateNullVisuals(meshObj, state, time, showBody = true) {
 
   // Pulso do brilho vermelho ao redor de Null
   const pulse = 0.88 + Math.sin(time * 5.2) * 0.16;
-  redLight.intensity = (state.sprinting ? 6.8 : 5.0) * pulse;
-  auraSphere.scale.setScalar(pulse * (isCorrupted ? 1.25 : 1));
-  groundRing.scale.setScalar(0.95 + Math.sin(time * 4) * 0.1);
-  core.rotation.y = time * 2.5;
-  core.position.y = 1.32 + Math.sin(time * 3.2) * 0.05;
+  const isDashing = (state.dashTimer || 0) > 0;
+  const isStunned = (state.dashStunTimer || 0) > 0;
+  redLight.intensity = (state.sprinting || isDashing ? 7.5 : 5.0) * pulse * (isStunned ? 0.4 : 1);
+  auraSphere.scale.setScalar(pulse * (isCorrupted ? 1.25 : 1) * (isDashing ? 1.35 : 1));
+  groundRing.scale.setScalar((0.95 + Math.sin(time * 4) * 0.1) * (isDashing ? 1.4 : 1));
+  core.rotation.y = time * (isDashing ? 8 : 2.5);
+  core.position.y = 1.32 + Math.sin(time * (isDashing ? 8 : 3.2)) * (isDashing ? 0.12 : 0.05);
+
+  // animações de poder
+  if (isDashing) {
+    bodyGroup.rotation.x = -0.28 + Math.sin(time * 20) * 0.03;
+    bodyGroup.rotation.z = Math.sin(time * 10) * 0.06;
+    root.position.y = (state.y || 0);
+  } else if (isStunned) {
+    bodyGroup.rotation.x = 0.22;
+    bodyGroup.rotation.z = Math.sin(time * 14) * 0.28;
+    bodyGroup.rotation.y = Math.sin(time * 6) * 0.15;
+  } else {
+    bodyGroup.rotation.x = 0;
+    bodyGroup.rotation.z = 0;
+    // não zera bodyGroup.rotation.y aqui (não usado)
+  }
 
   for (let i = 0; i < shards.length; i++) {
     const ang = time * 2.2 + (i * Math.PI * 2) / shards.length;

@@ -1343,6 +1343,22 @@ requestAnimationFrame(animate);
           endMatch(game, false, 'VOCE FOI CONGELADO!', 'Seu tempo na capsula acabou e ninguem conseguiu te salvar.');
           return;
         }
+        // modo monstro/pvp-monstro: se o sobrevivente bot/remoto foi congelado, Null vence
+        if (game.role === 'monster' || game.role === 'pvp-monster') {
+          const survivorsLeft = (game.survivors && game.survivors.length ? game.survivors : [game.survivor]).filter(s => !s.eliminated && !s.escaped && !s.safe);
+          if (survivorsLeft.length === 0) {
+            endMatch(game, true, 'VOCE VENCEU!', `${sv.name} congelou na capsula. Ninguem conseguiu salvar.`);
+            return;
+          }
+        }
+        // modo sobrevivente contra bot: se todos eliminados
+        if (game.role === 'survivor' || game.role === 'pvp-survivor' || game.role === 'infinite') {
+          const survivorsLeft = (game.survivors && game.survivors.length ? game.survivors : [game.survivor]).filter(s => !s.eliminated && !s.escaped);
+          if (survivorsLeft.length === 0) {
+            endMatch(game, false, 'DERROTA!', 'Todos os sobreviventes foram congelados.');
+            return;
+          }
+        }
       }
     }
 
@@ -1533,14 +1549,30 @@ function powerColorHex(p){
 function applyNullPowerAura(state){
   if (!state || !state.nullMesh) return;
   const c = powerColorHex(state.monster?.selectedPower || 'red');
-  const light = state.nullMesh.userData?.light;
-  if (light && light.color) { light.color.setHex(c); light.intensity = 2.2; }
+  const nm = state.nullMesh;
+  const light = nm.redLight || nm.userData?.light;
+  if (light && light.color) { light.color.setHex(c); light.intensity = 2.4; }
+  if (nm.auraSphere?.material?.color) { nm.auraSphere.material.color.setHex(c); nm.auraSphere.material.opacity = 0.14; }
+  if (nm.groundRing?.material?.color) { nm.groundRing.material.color.setHex(c); }
   try {
-    state.nullMesh.traverse?.((obj)=>{
+    (nm.root || nm).traverse?.((obj)=>{
       if (!obj.isMesh || !obj.material) return;
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (const mat of mats) {
-        if (mat?.emissive && mat.emissive.r > 0.2 && mat.emissive.g < 0.5) { mat.emissive.setHex(c); if (mat.color) mat.color.setHex(c); }
+        if (!mat) continue;
+        if (mat.emissive && (mat.emissive.r > 0.15 || mat.emissive.g > 0.15 || mat.emissive.b > 0.15)) {
+          // tint emissive accents toward power color
+          mat.emissive.setHex(c);
+        }
+        if (mat.color) {
+          const hex = mat.color.getHex();
+          // recolor red/dark-red accents and black-red details
+          const r = (hex >> 16) & 255, g = (hex >> 8) & 255, b = hex & 255;
+          if ((r > g + 20 && r > b + 20) || (r < 40 && g < 40 && b < 40) || hex === 0x0b0b10 || hex === 0x09090d) {
+            // keep very dark parts dark, tint red parts
+            if (r > g + 20 && r > b + 20) mat.color.setHex(c);
+          }
+        }
       }
     });
   } catch {}
