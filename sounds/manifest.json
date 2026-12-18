@@ -1,0 +1,18 @@
+{
+  "footstep": "",
+  "jump": "",
+  "dash": "",
+  "computerStart": "",
+  "computerSuccess": "",
+  "computerError": "",
+  "alert": "",
+  "hit": "",
+  "grab": "",
+  "capsule": "",
+  "door": "",
+  "uiClick": "",
+  "uiHover": "",
+  "win": "",
+  "lose": "",
+  "stun": ""
+}

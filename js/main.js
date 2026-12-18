@@ -1675,6 +1675,7 @@ function updateNullPowers(state, dt){
       m.dashStunTimer = 3.0;
       showBanner('Null bateu na parede e ficou tonto!', true, 2.0);
       audio.playError();
+      audio.playStun();
       try {
         const impactX = m.x + Math.sin(m.yaw) * 1.5;
         const impactZ = m.z + Math.cos(m.yaw) * 1.5;

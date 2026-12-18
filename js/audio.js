@@ -5,6 +5,8 @@ export class SoundEngine {
     this.ctx = null;
     this.masterGain = null;
     this.muted = false;
+    this.customSounds = {};
+    this._customLoaded = false;
 
     this.terrorLevel = 0; // 0..1 baseado na distância até Null
     this.isMonsterMode = false;
@@ -34,7 +36,55 @@ export class SoundEngine {
 
     this._startAmbientAndChaseLayer();
     this._nextBeatTime = this.ctx.currentTime + 0.1;
+    this._loadCustomSounds();
   }
+
+  async _loadCustomSounds(){
+    if (this._customLoaded) return;
+    this._customLoaded = true;
+    try {
+      const res = await fetch('./sounds/manifest.json', { cache: 'no-store' });
+      if (!res.ok) return;
+      const manifest = await res.json();
+      for (const [key, file] of Object.entries(manifest || {})) {
+        if (!file || typeof file !== 'string') continue;
+        try {
+          const a = new Audio('./sounds/' + file);
+          a.preload = 'auto';
+          a.volume = 0.8;
+          this.customSounds[key] = a;
+        } catch {}
+      }
+    } catch {}
+  }
+
+  _playCustom(name, volume = 0.8){
+    const base = this.customSounds?.[name];
+    if (!base || this.muted) return false;
+    try {
+      const a = base.cloneNode();
+      a.volume = volume;
+      a.play().catch(()=>{});
+      return true;
+    } catch { return false; }
+  }
+
+  playDash(){
+    if (this._playCustom('dash', 0.9)) return;
+    this._tone(180, 0.18, 'sawtooth', 0.12);
+    this._tone(90, 0.25, 'square', 0.08);
+  }
+  playError(){
+    if (this._playCustom('computerError', 0.8)) return;
+    this._tone(120, 0.12, 'square', 0.08);
+    this._tone(80, 0.16, 'square', 0.06);
+  }
+  playStun(){
+    if (this._playCustom('stun', 0.9)) return;
+    this._tone(220, 0.08, 'triangle', 0.06);
+  }
+  playWin(){ if (this._playCustom('win',0.9)) return; this._tone(660,0.12,'sine',0.08); }
+  playLose(){ if (this._playCustom('lose',0.9)) return; this._tone(110,0.25,'sawtooth',0.08); }
 
   setMuted(muted) {
     this.muted = muted;
@@ -196,6 +246,7 @@ export class SoundEngine {
   }
 
   playFootstep(isMonster, isSprinting, isCrouching) {
+    if (this._playCustom('footstep', 0.35)) return;
     if (!this.ctx) return;
     if (isMonster) {
       const vol = isSprinting ? 0.24 : 0.14;
@@ -207,6 +258,7 @@ export class SoundEngine {
   }
 
   playJump(isMonster) {
+    if (this._playCustom('jump', 0.6)) return;
     this._tone(isMonster ? 95 : 150, isMonster ? 140 : 240, 0.12, 'triangle', 0.14);
   }
 
@@ -215,16 +267,19 @@ export class SoundEngine {
   }
 
   playHit() {
+    if (this._playCustom('hit', 0.8)) return;
     this._tone(160, 34, 0.24, 'sawtooth', 0.36);
     this._tone(90, 28, 0.28, 'square', 0.24);
   }
 
   playGrab() {
+    if (this._playCustom('grab', 0.8)) return;
     this._tone(120, 240, 0.22, 'sawtooth', 0.22);
     this._tone(180, 90, 0.25, 'triangle', 0.18, 0.05);
   }
 
   playCapsuleSeal() {
+    if (this._playCustom('capsule', 0.8)) return;
     this._tone(320, 140, 0.35, 'sine', 0.24);
     this._tone(640, 480, 0.3, 'triangle', 0.16, 0.08);
   }
@@ -244,6 +299,7 @@ export class SoundEngine {
   }
 
   playPuzzleFail() {
+    if (this._playCustom('computerError', 0.8)) return;
     // Alarme forte que notifica Null
     this._tone(420, 180, 0.28, 'sawtooth', 0.35);
     this._tone(310, 140, 0.32, 'square', 0.3, 0.14);
@@ -251,18 +307,21 @@ export class SoundEngine {
   }
 
   playComputerComplete() {
+    if (this._playCustom('computerSuccess', 0.8)) return;
     this._tone(440, 554.37, 0.18, 'triangle', 0.2);
     this._tone(554.37, 659.25, 0.2, 'triangle', 0.2, 0.12);
     this._tone(659.25, 880, 0.35, 'sine', 0.25, 0.24);
   }
 
   playDoorOpen() {
+    if (this._playCustom('door', 0.8)) return;
     this._tone(110, 45, 0.9, 'sawtooth', 0.28);
     this._tone(587.33, 880, 0.35, 'triangle', 0.22, 0.15);
     this._tone(880, 1174.66, 0.5, 'sine', 0.22, 0.38);
   }
 
   playAlertPing() {
+    if (this._playCustom('alert', 0.8)) return;
     this._tone(920, 620, 0.18, 'sine', 0.22);
     this._tone(920, 620, 0.22, 'sine', 0.18, 0.18);
   }
