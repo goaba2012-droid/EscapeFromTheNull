@@ -251,18 +251,47 @@ export function updateNullVisuals(meshObj, state, time, showBody = true) {
   const stride = moving ? Math.sin(time * (state.sprinting ? 13 : 8)) * 0.72 : 0;
   const bob = moving ? Math.sin(time * (state.sprinting ? 13 : 8) * 2) * 0.03 : Math.sin(time * 2) * 0.01;
   bodyGroup.position.y = bob;
+  bodyGroup.position.z = 0;
 
   if (isDashing) {
-    // pose "voando": corpo para tras, braços para frente
-    bodyGroup.rotation.x = 0.55;
+    // pose dash (vinda do animator) - interpolada entre frames
+    const dashFrames = [
+      { t:0, pose:{
+        body:{rx:0,ry:0,rz:0}, torso:{rx:0.75,ry:0,rz:0},
+        arm_left:{rx:-1.38,ry:-0.49,rz:0,px:-0.67,py:1.61,pz:0.69},
+        arm_right:{rx:1.45,ry:-0.34,rz:0.16,px:0.62,py:1.85,pz:0},
+        leg_left:{rx:1.4,ry:0,rz:-0.08}, leg_right:{rx:0.75,ry:-0.16,rz:-0.13}
+      }},
+      { t:100, pose:{
+        body:{rx:0,ry:0,rz:0}, torso:{rx:0.75,ry:0,rz:0},
+        arm_left:{rx:-1.66,ry:-1.09,rz:-0.1,px:-0.64,py:1.51,pz:0.52},
+        arm_right:{rx:1.45,ry:-0.83,rz:0.08,px:0.62,py:1.85,pz:-0.27},
+        leg_left:{rx:1.4,ry:0,rz:0.03}, leg_right:{rx:0.44,ry:-0.16,rz:-0.13}
+      }}
+    ];
+    const tt = (time * 1000) % 100;
+    const a = dashFrames[0].pose, b = dashFrames[1].pose;
+    const k = tt / 100;
+    const lerp = (x,y)=>x+(y-x)*k;
+    const P = (name, prop)=> lerp((a[name]?.[prop] ?? 0),(b[name]?.[prop] ?? 0));
+
+    bodyGroup.rotation.x = P('torso','rx') * 0.65;
     bodyGroup.rotation.z = Math.sin(time * 10) * 0.04;
-    bodyGroup.position.y = bob + 0.1;
-    leftArmPivot.rotation.x = -1.55;
-    rightArmPivot.rotation.x = -1.55;
-    leftArmPivot.rotation.z = 0.15;
-    rightArmPivot.rotation.z = -0.15;
-    leftLegPivot.rotation.x = 0.35;
-    rightLegPivot.rotation.x = -0.15;
+    bodyGroup.position.y = bob + 0.05;
+
+    leftArmPivot.rotation.x = P('arm_left','rx');
+    leftArmPivot.rotation.y = P('arm_left','ry') * 0.4;
+    leftArmPivot.rotation.z = P('arm_left','rz');
+    rightArmPivot.rotation.x = P('arm_right','rx');
+    rightArmPivot.rotation.y = P('arm_right','ry') * 0.4;
+    rightArmPivot.rotation.z = P('arm_right','rz');
+
+    leftLegPivot.rotation.x = P('leg_left','rx') * 0.5;
+    rightLegPivot.rotation.x = P('leg_right','rx') * 0.5;
+
+    // leve deslocamento pra frente para dar sensação de voo
+    bodyGroup.position.z = -0.1;
+    root.position.y = (state.y || 0);
     return;
   }
   if (isStunned) {
