@@ -288,15 +288,18 @@ function createMatch(role) {
 
   state.hacking = new HackingController(hackUI, audio, {
     onComplete: (pc) => {
+      audio.stopComputerLoop();
       onComputerCompleted(state, pc);
       if (state.role === 'survivor' || state.role === 'infinite') {
         requestLockSafe();
       }
     },
     onFail: (pc) => {
+      audio.stopComputerLoop();
       triggerComputerAlert(state, pc);
     },
     onCancel: () => {
+      audio.stopComputerLoop();
       if ((state.role === 'survivor' || state.role === 'infinite') && state.active) {
         requestLockSafe();
       }
@@ -799,6 +802,7 @@ window.addEventListener('keydown', (e) => {
       if (isPCBlocked(nearPC)) { showBanner('SOBRECARGA! PC bloqueado temporariamente.', true, 1.2); return; }
       document.exitPointerLock?.();
       game.hacking.start(nearPC, game.time);
+      audio.playComputerLoop();
     }
   }
 });

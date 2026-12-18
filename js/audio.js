@@ -87,7 +87,28 @@ export class SoundEngine {
   playLose(){ if (this._playCustom('lose',0.9)) return; this._tone(110,0.25,'sawtooth',0.08); }
   playCorrupted(){ if (this._playCustom('corrupted',0.9)) return; }
   playEyeOpen(){ if (this._playCustom('eyeOpen',0.9)) return; this.playAlertPing(); }
-  playComputerLoop(){ return this._playCustom('computerLoop',0.5); }
+  playComputerLoop(){
+    const base = this.customSounds?.['computerLoop'];
+    if (!base || this.muted) return false;
+    try {
+      this.stopComputerLoop();
+      const a = base.cloneNode();
+      a.loop = true;
+      a.volume = 0.45;
+      a.play().catch(()=>{});
+      this._computerLoopAudio = a;
+      return true;
+    } catch { return false; }
+  }
+  stopComputerLoop(){
+    try {
+      if (this._computerLoopAudio) {
+        this._computerLoopAudio.pause();
+        this._computerLoopAudio.currentTime = 0;
+        this._computerLoopAudio = null;
+      }
+    } catch {}
+  }
 
   setMuted(muted) {
     this.muted = muted;
