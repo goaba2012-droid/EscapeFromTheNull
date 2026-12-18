@@ -86,9 +86,11 @@
   </div>
 
   <script type="module">
-    import * as THREE from 'https://unpkg.com/three@0.160.0/build/three.module.js';
-    import { OrbitControls } from 'https://unpkg.com/three@0.160.0/examples/jsm/controls/OrbitControls.js';
-    import { GLTFLoader } from 'https://unpkg.com/three@0.160.0/examples/jsm/loaders/GLTFLoader.js';
+    import * as THREE from './vendor/three.module.js';
+    let OrbitControls = null;
+    let GLTFLoader = null;
+    try { ({ OrbitControls } = await import('https://unpkg.com/three@0.160.0/examples/jsm/controls/OrbitControls.js')); } catch {}
+    try { ({ GLTFLoader } = await import('https://unpkg.com/three@0.160.0/examples/jsm/loaders/GLTFLoader.js')); } catch {}
 
     const view = document.getElementById('view');
     const statusEl = document.getElementById('status');
@@ -120,15 +122,27 @@
     scene.background = new THREE.Color(0x1e293b);
     const camera = new THREE.PerspectiveCamera(60, view.clientWidth / view.clientHeight, 0.1, 200);
     camera.position.set(3, 2, 4);
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(0, 1, 0); controls.update();
+    let controls = null;
+    if (OrbitControls) {
+      controls = new OrbitControls(camera, renderer.domElement);
+      controls.target.set(0, 1, 0); controls.update();
+    } else {
+      // controle simples
+      let dragging=false,px=0,py=0,ang=0,angY=0.4,dist=5;
+      renderer.domElement.addEventListener('mousedown',e=>{dragging=true;px=e.clientX;py=e.clientY;});
+      window.addEventListener('mouseup',()=>dragging=false);
+      window.addEventListener('mousemove',e=>{ if(!dragging) return; ang -= (e.clientX-px)*0.01; angY = Math.max(0.1,Math.min(1.2,angY-(e.clientY-py)*0.01)); px=e.clientX; py=e.clientY; });
+      renderer.domElement.addEventListener('wheel',e=>{ dist=Math.max(2,Math.min(12,dist+e.deltaY*0.01)); },{passive:true});
+      controls = { update(){ camera.position.set(Math.sin(ang)*dist, 1.2+angY*2, Math.cos(ang)*dist); camera.lookAt(0,1,0); } };
+      controls.update();
+    }
 
     scene.add(new THREE.HemisphereLight(0xffffff, 0x334155, 1.2));
     const dir = new THREE.DirectionalLight(0xffffff, 1.2); dir.position.set(5,8,5); scene.add(dir);
     const grid = new THREE.GridHelper(20, 20, 0x475569, 0x334155); scene.add(grid);
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(20,20), new THREE.MeshStandardMaterial({color:0x0f172a})); ground.rotation.x = -Math.PI/2; ground.position.y=0; scene.add(ground);
 
-    const loader = new GLTFLoader();
+    const loader = GLTFLoader ? new GLTFLoader() : null;
     const clock = new THREE.Clock();
     let mixer = null, currentAction = null, model = null, clips = [], bones = [];
     let frames = [];
@@ -227,6 +241,7 @@
         const name = u.split('/').pop().split('?')[0];
         return map[name] || u;
       });
+      if (!GLTFLoader) { setStatus('GLTFLoader indisponivel (sem internet/CDN). Use os modelos do jogo (Null/Sobrevivente).'); return; }
       const l = new GLTFLoader(manager);
       setStatus('Carregando...');
       l.load(url, (gltfObj) => {
@@ -356,6 +371,7 @@
     function animate(){
       requestAnimationFrame(animate);
       const dt = clock.getDelta();
+      if (controls && controls.update) controls.update();
       if (mixer) mixer.update(dt);
       if (playingFrames && frames.length) {
         frameTimer += dt * 1000;
